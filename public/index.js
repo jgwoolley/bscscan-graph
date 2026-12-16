@@ -277,6 +277,10 @@ async function createGraph(targetDate) {
                 optionElement.setAttribute("value", date);
                 optionElement.textContent = `${date} (${transactionCount})`;
                 dateMenuElement.appendChild(optionElement);
+
+                if(targetDate.toLocaleDateString('en-CA') === date) {
+                    dateMenuElement.value = date;
+                }
             });      
         }
 
@@ -296,3 +300,11 @@ if(dateMenuElement) {
         createGraph(selectedValue);
     });
 }
+
+cy.on('select', 'node', function(evt) {
+  const node = evt.target;
+  const data = node.data();
+  console.log('Node data:', data);
+  const id = data['id'];
+  console.log(`https://bscscan.com/token/0x8e7788ee2b1d3e5451e182035d6b2b566c2fe997?a=${id}#transactions`)
+});
