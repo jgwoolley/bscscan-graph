@@ -6,7 +6,7 @@ def main():
 
     files = []
 
-    for file in Path('data').iterdir():
+    for file in Path('data2').iterdir():
         if not str(file).endswith('.csv'):
             continue
         with file.open('r') as fp:

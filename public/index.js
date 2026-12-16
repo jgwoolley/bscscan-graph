@@ -289,8 +289,6 @@ async function createGraph(targetDate) {
     }
 }
 
-
-
 createGraph(new Date('2021-06-14T00:00:00'));
 
 const dateMenuElement = document.getElementById('date-menu');
