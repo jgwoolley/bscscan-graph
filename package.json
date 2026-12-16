@@ -1,0 +1,14 @@
+{
+  "name": "capstone-analysis",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "cp ./node_modules/cytoscape/dist/cytoscape.esm.min.mjs ./public/dist/cytoscape.esm.min.mjs && python3 parse_data.py && python3 -m http.server -d ./public"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cytoscape": "^3.35.1"
+  }
+}
