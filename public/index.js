@@ -1,6 +1,114 @@
 import cytoscape from "./dist/cytoscape.esm.min.mjs";
 
 /**
+ * @typedef {{
+ *  "Transaction Hash": string,
+ *  "Status": string,
+ *  "Method": string,
+ *  "BlockNo": string,
+ *  "DateTime (UTC)": string,
+ *  "From": string,
+ *  "From_Nametag": string,
+ *  "To": string,
+ *  "To_Nametag": string,
+ *  "Amount": string,
+ *  "Value (USD)": string,
+ * }} RawTransaction
+ */
+
+/**
+ * @typedef {{
+ *  "transaction_hash": string,
+ *  "status": string,
+ *  "method": string,
+ *  "block_no": string,
+ *  "transaction_date": Date,
+ *  "from": string,
+ *  "from_label": string,
+ *  "to": string,
+ *  "to_label": string,
+ *  "amount": number,
+ * }} Transaction
+ */
+
+/**
+ * @typedef {{
+ *  "from": string,
+ *  "from_label": string,
+ *  "to": string,
+ *  "to_label": string,
+ *  "amount": number,
+ * }} TransactionSummary
+ */
+
+/**
+ * 
+ * @returns {Promise<RawTransaction[]>}
+ */
+async function fetchRawRows() {
+    const response = await fetch('data.json');
+
+    /** @type {RawTransaction[]} */
+    const rawRows = await response.json();
+    const beforeCount = rawRows.length;
+
+    /** @type {Set<string>} */
+    const deduplicated = new Set();
+    
+    rawRows.forEach(row => {
+        const rowJson = JSON.stringify(row);
+        deduplicated.add(rowJson);
+    });
+    rawRows.length = 0;
+
+    for(const rowJson of deduplicated) {
+        const rawRow = JSON.parse(rowJson);
+        rawRows.push(rawRow);
+    }
+
+    console.log(`Deduplicated: Previously ${beforeCount}, now ${rawRows.length}`)
+
+    return rawRows;
+}
+
+/**
+ * 
+ * @param {string} address 
+ * @param {string} nametag 
+ */
+function createTransactionLabel(id, nametag) {
+    if(!nametag || nametag === "") {
+        return `${id.substring(0, 6)}...${id.substring(id.length - 4, id.length)}`;
+    }
+
+    return nametag;
+}
+
+
+
+/**
+ * 
+ * @param {RawTransaction} rawRow 
+ * @returns {Transaction}
+ */
+function parseRow(rawRow) {
+    const from = rawRow['From'];
+    const to = rawRow['To'];
+    return {
+        transaction_hash : rawRow["Transaction Hash"],
+        status: rawRow['Status'],
+        method: rawRow['Method'],
+        block_no: rawRow['BlockNo'],
+        transaction_date: new Date(rawRow['DateTime (UTC)']),
+        from,
+        from_label: createTransactionLabel(from, rawRow['From_Nametag']),
+        to,
+        to_label: createTransactionLabel(to, rawRow['To_Nametag']),
+        amount: parseFloat(rawRow['Amount'].replaceAll(",","")),
+    };
+}
+
+/**
  * 
  * @param {Map<*,number>} map 
  * @param {*} key 
@@ -15,294 +123,172 @@ function incrementMap(map, key, amount) {
     map.set(key, newValue);
 }
 
-const cy = cytoscape({
-    container: document.getElementById('cy'),
-    // so we can see the ids
-    style: [
-        {
-            selector: 'node',
-            style: {
-                'label': 'data(label)',
-                'background-color': 'data(color)',
-            },
-        },
-        {
-            selector: 'edge',
-            style: {
-                'label': 'data(prettyAmount)',
-                'curve-style': 'bezier', // Automatically separates opposing edges
-                'target-arrow-shape': 'triangle',
-                'text-rotation': 'autorotate', // Keeps edge labels aligned with the curve
-                // 'line-color': 'data(color)',         // Edge line color
-                // 'target-arrow-color': 'data(color)', // Arrow color (for directed edges)
-            },
-        },
-    ]
-});
-
-const teamWallets = [
-    '0x24670241d16c6bf56489b090e02cb863bd82d105',
-    '0xcb05a5c6844af14e0e0191b16395297cc41a6159',
-    '0xcc2e3be672243bedce87b9adbf9a45d58bb89fc1',
-    '0xdc0b4f54a56d5bd18affcb06b8ecf135767ef420',
-    '0xb371f269389f035dcb67b277a8d457abe31b9801',
-    '0x0e9e8dbdc78d52f6c98797a4cd2c6450872c1c16',
-    '0x1e35e682bd5c892f8091216cf3877e6751253301',
-    '0xf276b1f3eee7ce32be8a25f7179530ab0b7dda82',
-    '0xc3358e2696d5ac0474793ad410b248fd75c38769',
-];
-
-const addNode = (id) => {
-    if (id && cy.getElementById(id).empty()) {
-        let color = 'grey';
-        if(id === '0xa1c80355e5633d5d6c50345bc362de6320e8ad7a') {
-            color = 'blue';
-        }
-        else if(teamWallets.includes(id)) {
-            color = 'red';
-        }
-        const label = `${id.substring(0, 6)}...${id.substring(id.length - 4, id.length)}`;
-        cy.add({ group: 'nodes', data: { id, label, color, } });
+/**
+ * 
+ * @param {Map<string, number>} transactionCountByDate 
+ * @returns {HTMLElement}
+ */
+function populateDatePicker(transactionCountByDate) {
+    const dateMenuElement = document.getElementById('date-menu');
+    if(!dateMenuElement) {
+        return dateMenuElement;
     }
-};
 
-function applyLayout() {
-    cy.layout({
-        name: 'cose',
-        nodeRepulsion: 6000000,   // Default is ~4000. Increase dramatically to push nodes apart.
-        idealEdgeLength: 50,    // Default is ~10-50. Increases the target length of edges.
-        nodeOverlap: 50,         // Extra padding to prevent node collisions.
-        gravity: 0.1,            // Lower values (e.g., 0.1 or 0.05) stop nodes from pulling toward the center.
-        componentSpacing: 150    // Increases space between disconnected graph components.
-    }).run();
+    const optionElement = document.createElement('option');
+    optionElement.setAttribute("value", "");
+    optionElement.textContent = '-- Choose an option --';
+    dateMenuElement.appendChild(optionElement);
+
+    transactionCountByDate.forEach((transactionCount, date) => {
+        const optionElement = document.createElement('option');
+        optionElement.setAttribute("value", date);
+        optionElement.textContent = `${date} (${transactionCount})`;
+        dateMenuElement.appendChild(optionElement);
+    }); 
+
+    return dateMenuElement;
 }
 
 /**
  * 
- * @param {string} amount 
+ * @param {Transaction} row 
  */
-function parseAmount(amount) {
-    if(amount.endsWith(' B')) {
-        return parseFloat(amount) * 1_000_000_000;
-    } else if(amount.endsWith(' M')) {
-        return parseFloat(amount) * 1_000_000;
-    }
-    
-    return parseFloat(amount);
+function getRowDate(row) {
+    return row.transaction_date.toLocaleDateString('en-CA');
 }
 
 /**
  * 
- * @param {*} row 
+ * @param {string} address 
  */
-function determineCollectDate(row) {
-    const file_name = row['file_name'];
-    if(file_name.startsWith('export-advanced-filtered-')) {
-        return new Date(parseInt(file_name.substring('export-advanced-filtered-'.length, file_name.length - '.csv'.length)));
-    }
-
-    return undefined;
-}
-
-/**
- * 
- * @param {*} row 
- */
-function calculateDateTime(row) {
-    let transaction_date = undefined;
-    const collect_date = determineCollectDate(row);
-    row['collect_date'] = collect_date;
-
-    for(const field of ['Date Time (UTC)', 'DateTime (UTC)']) {
-        if(Object.hasOwn(row, field)) {
-            transaction_date = new Date(row[field]);
-        }
-    }
-
-    if(!transaction_date && collect_date) {
-        let days_ago = row['Age'];
-        days_ago = parseInt(days_ago.substring(0, days_ago.length - ' days ago'.length));
-        row['days_ago'] = days_ago;
-        transaction_date = new Date(collect_date);
-        transaction_date.setDate(collect_date.getDate() - days_ago);
-    }
-
-    if(!transaction_date) {
-        transaction_date = undefined;
-    }
-
-    row['transaction_date'] = transaction_date;
-}
-
-/**
- * 
- * @param {*} row 
- * @returns successfully parsed
- */
-function parseRow(row) {
-    if(row['Amount'] === '0') {
-        return null;
-    }
-
-    if(row['Asset'] !== "ZOO(ZOO)") {
-        return null;
-    }
-
-    for(const field of [
-        'file_name',
-        'Transaction Hash',
-        'From',
-        'To',
-        'Amount',
+function determineNodeShape(address) {
+    for(const team_address of [
+        '0xeeA8bFA1195Bc00d36a845A4A3084aBC1f08585F',
+        '0x24670241d16c6bf56489b090e02cb863bd82d105',
+        '0xcb05a5c6844af14e0e0191b16395297cc41a6159',
+        '0xcc2e3be672243bedce87b9adbf9a45d58bb89fc1',
+        '0xdc0b4f54a56d5bd18affcb06b8ecf135767ef420',
+        '0xb371f269389f035dcb67b277a8d457abe31b9801',
+        '0x0e9e8dbdc78d52f6c98797a4cd2c6450872c1c16',
+        '0x1e35e682bd5c892f8091216cf3877e6751253301',
+        '0xf276b1f3eee7ce32be8a25f7179530ab0b7dda82',
+        '0xc3358e2696d5ac0474793ad410b248fd75c38769',
     ]) {
-        const value = row[field];
-        if(!value) {
-            console.warn(`Dropped, Invalid "${field}" Field`, row)
-            return null;
+        if(address === team_address) {
+            return 'star';
         }
     }
 
-    const amount = parseAmount(row['Amount']);
-    row['amount_parsed'] = amount;
-    if (!amount) {
-        console.warn('failed to parse "amount_parsed"', row);
-        return null;
-    }
-
-    calculateDateTime(row);
-
-    if(!row['transaction_date']) {
-        console.warn('failed to parse "transaction_date"', row);
-        return null;
-    }
-
-    return row;
+    return 'ellipse';
 }
+
 
 /**
  * 
- * @param {Date} src 
- * @param {Date} dst 
+ * @param {any} cy
+ * @param {string} address 
+ * @param {string} label 
  */
-function isSameDate(src, dst) {
-    return src.getFullYear() === dst.getFullYear() &&
-        src.getMonth() === dst.getMonth() &&
-        src.getDay() === dst.getDay();
+function addNode(cy, address, label) {
+    if (address && cy.getElementById(address).empty()) {
+        const shape = determineNodeShape(address);
+        cy.add({ group: 'nodes', data: { id: address, label: label, shape: shape } });
+    }
 }
 
-/**
- * 
- * @param {number} amount 
- */
-function makePrettyAmount(amount) {
-    if(amount >= 1_000_000_000) {
-        return `${Math.round(amount / 1_000_000_000)} B`;
+async function main() {
+    const rawRows = await fetchRawRows();
+
+    /** @type {Map<string, number>} */
+    let transactionCountByDate = new Map();
+
+    /** @type {Transaction[]} */
+    const rows = [];
+
+    for(const rawRow of rawRows) {
+        const row = parseRow(rawRow);
+        rows.push(row);
+        incrementMap(transactionCountByDate, getRowDate(row), 1);
     }
-    if(amount >= 1_000_000) {
-        return `${Math.round(amount / 1_000_000)} M`;
-    }
 
-    return `${amount}`;
-}
+    const cy = cytoscape({
+        container: document.getElementById('cy'),
+        // so we can see the ids
+        style: [
+            {
+                selector: 'node',
+                style: {
+                    'label': 'data(label)',
+                    'shape': 'data(shape)'
+                },
+            },
+            {
+                selector: 'edge',
+                style: {
+                    'label': 'data(prettyAmount)',
+                    'curve-style': 'bezier',
+                    'target-arrow-shape': 'triangle',
+                    'text-rotation': 'autorotate',
+                },
+            },
+        ]
+    });
 
-/**
- * 
- * @param {Date} date 
- */
-async function createGraph(targetDate) {
-    try {
-        cy.elements().remove();
+    transactionCountByDate = new Map([...transactionCountByDate.entries()].sort());
+    const dateMenuElement = populateDatePicker(transactionCountByDate);
+    dateMenuElement.addEventListener('change', (event) => {
+        const selectedValue = event.target.value;
+        
+        /** @type {Map<string, number>} */
+        let transactionByAmount = new Map();
 
-        const transactionAmounts = new Map();
-        const rawRows = await (await fetch('data.json')).json();
-        let transactionsPerDay = new Map();
-        for(const rawRow of rawRows) {
-            const row = parseRow(rawRow);
-            if(!row) {
-                continue;
-            }
-            const date = row['transaction_date'];
+        /** @type {Map<string, string>} */
+        let labelByAddress = new Map();
 
-            incrementMap(transactionsPerDay, date.toLocaleDateString('en-CA'), 1);
+        rows.filter(row => selectedValue === getRowDate(row)).forEach((row) => {
+            const key = `${row.from}\t${row.to}`;
+            labelByAddress.set(row.from, row.from_label);
+            labelByAddress.set(row.to, row.to_label);
+
+            incrementMap(transactionByAmount, key, row.amount);
             
-            if(!isSameDate(targetDate, date)) {
-                continue;
-            }
-
-            const src = row['From'];
-            const dest = row['To'];
-            const key = `${src}\t${dest}`
-            const amount = row['amount_parsed']
-            const newAmount = (transactionAmounts.get(key) ?? 0) + amount;
-            transactionAmounts.set(key, newAmount);
-        }
-
-        transactionAmounts.forEach((amount, key) => {
+        });
+        cy.elements().remove();
+        transactionByAmount.forEach((amount, key) => {
             const split = key.split('\t');
-            const src = split[0];
-            const dest = split[1];
+            const from_address = split[0];
+            const to_address = split[1];
+            const from_label = labelByAddress.get(from_address);
+            const to_label = labelByAddress.get(to_address);
 
-            if(amount < 1_000) {
-                return;
-            }
-
-            const prettyAmount = makePrettyAmount(amount);
-
-            addNode(src);
-            addNode(dest);
-
-            const color = '0xa1c80355e5633d5d6c50345bc362de6320e8ad7a' === src ? 'blue': 'red';
+            addNode(cy, from_address, from_label);
+            addNode(cy, to_address, to_label);
 
             if (cy.getElementById(key).empty()) {
-                cy.add({ group: 'edges', data: { id: key, source: src, target: dest, amount, prettyAmount, color, } });
+                cy.add({ group: 'edges', data: { id: key, source: from_address, target: to_address, amount, prettyAmount: Math.round(amount)} });
             }
-        })
+        });
+        cy.layout({
+            name: 'cose',
+            nodeRepulsion: 6000000,   // Default is ~4000. Increase dramatically to push nodes apart.
+            idealEdgeLength: 50,    // Default is ~10-50. Increases the target length of edges.
+            nodeOverlap: 50,         // Extra padding to prevent node collisions.
+            gravity: 0.1,            // Lower values (e.g., 0.1 or 0.05) stop nodes from pulling toward the center.
+            componentSpacing: 150    // Increases space between disconnected graph components.
+        }).run();
 
-        applyLayout();
-        const visibleNodes = cy.nodes(':visible').length;
-        console.log({visibleNodes});
-        transactionsPerDay = new Map([...transactionsPerDay.entries()].sort());
-
-        const dateMenuElement = document.getElementById('date-menu');
-        if(dateMenuElement) {
-            dateMenuElement.replaceChildren();
-            
-            const optionElement = document.createElement('option');
-            optionElement.setAttribute("value", "");
-            optionElement.textContent = '-- Choose an option --';
-            dateMenuElement.appendChild(optionElement);
-
-            transactionsPerDay.forEach((transactionCount, date) => {
-                const optionElement = document.createElement('option');
-                optionElement.setAttribute("value", date);
-                optionElement.textContent = `${date} (${transactionCount})`;
-                dateMenuElement.appendChild(optionElement);
-
-                if(targetDate.toLocaleDateString('en-CA') === date) {
-                    dateMenuElement.value = date;
-                }
-            });      
+        const selectedAddressElement = document.getElementById('selected-address');
+        if(selectedAddressElement) {
+            cy.on('select', 'node', function(evt) {
+                const node = evt.target;
+                const data = node.data();
+                const id = data['id'];
+                selectedAddressElement.href = `https://bscscan.com/token/0x8e7788ee2b1d3e5451e182035d6b2b566c2fe997?a=${id}#transactions`;
+                selectedAddressElement.textContent = data['label'];
+                console.log(data);
+            });
         }
-
-    } catch(error) {
-        console.error('Request failed:', error)
-    }
-}
-
-createGraph(new Date('2021-06-14T00:00:00'));
-
-const dateMenuElement = document.getElementById('date-menu');
-if(dateMenuElement) {
-    dateMenuElement.addEventListener('change', (event) => {
-        const selectedValue = new Date(event.target.value);
-        createGraph(selectedValue);
     });
 }
 
-cy.on('select', 'node', function(evt) {
-  const node = evt.target;
-  const data = node.data();
-  console.log('Node data:', data);
-  const id = data['id'];
-  console.log(`https://bscscan.com/token/0x8e7788ee2b1d3e5451e182035d6b2b566c2fe997?a=${id}#transactions`)
-});
+main();
