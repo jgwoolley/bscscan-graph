@@ -12,6 +12,7 @@ def main():
         with file.open('r') as fp:
             rows = csv.DictReader(fp)
             for row in rows:
+                row['file_name'] = file.name
                 files.append(row)
 
     with (Path('public') / 'data.json').open('w') as fp:

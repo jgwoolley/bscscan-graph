@@ -22,13 +22,14 @@ const addNode = (id) => {
 function applyLayout() {
     cy.layout({
     name: 'cose',
-    nodeRepulsion: 400000,   // Default is ~4000. Increase dramatically to push nodes apart.
-    idealEdgeLength: 200,    // Default is ~10-50. Increases the target length of edges.
+    nodeRepulsion: 600000,   // Default is ~4000. Increase dramatically to push nodes apart.
+    idealEdgeLength: 500,    // Default is ~10-50. Increases the target length of edges.
     nodeOverlap: 50,         // Extra padding to prevent node collisions.
     gravity: 0.1,            // Lower values (e.g., 0.1 or 0.05) stop nodes from pulling toward the center.
     componentSpacing: 150    // Increases space between disconnected graph components.
     }).run();
 }
+
 
 /**
  * 
@@ -36,27 +37,65 @@ function applyLayout() {
  * @returns successfully parsed
  */
 function parseRow(row) {
+    const fileName = row['file_name'];
     const transaction = row['Transaction Hash'];
     const src = row['From'];
     const dest = row['To'];
-    if (!transaction || !src || !dest) {
-        return false;
+    const amount = parseInt(row['Amount']);
+    let daysAgo = row['Age'];
+    if (!fileName || !transaction || !src || !dest || !daysAgo || !amount) {
+        return null;
     }
-    addNode(src);
-    addNode(dest);
 
-    if (cy.getElementById(transaction).empty()) {
-        cy.add({ group: 'edges', data: { id: transaction, source: src, target: dest } });
-    }
+    daysAgo = parseInt(daysAgo.substring(0, daysAgo.length - ' days ago'.length));
+
+    const collectDate = new Date(parseInt(fileName.substring('export-advanced-filtered-'.length, fileName.length - '.csv'.length)));
+    const transactionDate = new Date(collectDate);
+    transactionDate.setDate(collectDate.getDate() - daysAgo);
     
-    return true;
+    row['days_ago'] = daysAgo;
+    row['collect_date'] = collectDate;
+    row['transaction_date'] = transactionDate;
+
+    return row;
+}
+
+/**
+ * 
+ * @param {Date} src 
+ * @param {Date} dst 
+ */
+function isSameDate(src, dst) {
+    return src.getFullYear() === dst.getFullYear() &&
+        src.getMonth() === dst.getMonth() &&
+        src.getDay() === dst.getDay();
 }
 
 async function main() {
     try {
-        const rows = await (await fetch('data.json')).json();
-        for(const row of rows) {
-            parseRow(row);
+        const targetDate = new Date('2021-06-12T00:00:00');
+        const rows = [];
+        const rawRows = await (await fetch('data.json')).json();
+        for(const rawRow of rawRows) {
+            const row = parseRow(rawRow);
+            if(!row) {
+                continue;
+            }
+            if(!isSameDate(targetDate, row['transaction_date'])) {
+                console.log(row);
+                continue;
+            }
+
+            const transaction = row['Transaction Hash'];
+            const src = row['From'];
+            const dest = row['To'];
+
+            addNode(src);
+            addNode(dest);
+
+            if (cy.getElementById(transaction).empty()) {
+                cy.add({ group: 'edges', data: { id: transaction, source: src, target: dest } });
+            }
         }
         applyLayout();
         const visibleNodes = cy.nodes(':visible').length;
