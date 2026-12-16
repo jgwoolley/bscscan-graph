@@ -12,8 +12,15 @@ def main():
         with file.open('r') as fp:
             rows = csv.DictReader(fp)
             for row in rows:
-                row['file_name'] = file.name
-                files.append(row)
+                new_row = dict()
+                for key, value in row.items():
+                    if not key:
+                        continue
+                    key = key.replace('\uFEFF', '')
+                    value = value.replace('\uFEFF', '')
+                    new_row[key] = value
+                new_row['file_name'] = file.name
+                files.append(new_row)
 
     with (Path('public') / 'data.json').open('w') as fp:
         json.dump(files, fp)
