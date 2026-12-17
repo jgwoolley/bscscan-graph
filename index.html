@@ -7,13 +7,52 @@
         <title>bscscan-graph</title>
     </head>
     <body>
-        <h1>$ZOO Analysis</h1>
-        <label for="date-menu">Pick a date:</label>
-        <select id="date-menu"></select>
+        <h1>BSCScan Analysis</h1>
+        <h2>Search Form</h2>
+        <form id="filter-form">
+            <label for="dt-start">Start Time:</label>
+            <input type="datetime-local" id="dt-start" name="start" value="2021-06-12T00:00" required>
 
-        <span>Selected:</span>
+            <label for="dt-end">End Time:</label>
+            <input type="datetime-local" id="dt-end" name="end" value="2021-06-12T23:59" required>
+            <br>
+            <label for="dt-asset">Asset:</label>
+            <select id="dt-asset" name="asset"></select>
+            <br>
+
+            <label for="dt-count">Only Show N Highest Transactions (0 disables filter):</label>
+            <input id="dt-count" name="count" type="number" value="0"></input>
+            <br>
+
+            <label for="dt-onlyTeams">Only Show Team Wallets:</label>
+            <input id="dt-onlyTeams" name="onlyTeams" type="checkbox" checked></input>
+            <br>
+
+            <label for="dt-dangleCount">Remove Nodes with less than N Edges (0 disables):</label>
+            <input id="dt-dangleCount" name="dangleCount" type="number" value="2"></input>
+            <br>
+
+            <button type="submit">Submit</button>
+        </form>
+
+        <h2>Update Search Form</h2>
+        <form id="filter-update-form">
+            <label for="dt-update-date">Date:</label>
+            <select id="dt-update-date" name="date"></select>
+            <br>
+            <label for="dt-update-date">Form Field:</label>
+            <select id="dt-update-date" name="field">
+                <option value="start">Start Time</option>
+                <option value="end">End Time</option>
+            </select>
+            <br>
+            <button type="submit">Update</button>
+        </form>
+
+        <h2>Information on Selected Node/Edge</h2>
         <a id="selected-address" target="_blank" rel="noopener noreferrer"></a>
 
+        <h2>Transactions</h2>
         <div id="cy"></div>
         <script type="module" src="/src/main.ts"></script>
     </body>

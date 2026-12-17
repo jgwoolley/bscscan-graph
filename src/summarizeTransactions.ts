@@ -1,14 +1,23 @@
-import type { SummarizedTransaction, Transaction } from "./schemas";
+import type { QueryFilter, SummarizedTransaction, Transaction } from "./schemas";
 import { determineNodeShape, incrementMap } from "./utils";
 
 
-export function summarizeTransactions(date: string, transactions: Transaction[]) {        
+export function summarizeTransactions({filter, transactions}: {filter: QueryFilter, transactions: Transaction[]}) {        
     let transactionCount = 0;
     let transactionByAmount = new Map<string, number>();
     let labelByAddress = new Map<string, string>();
 
-    if(date) {
-        transactions = transactions.filter(row => date === row.Date);
+    if(filter.asset !== '-- SELECT --') {
+        transactions = transactions.filter(tx => {
+            return tx.Asset === filter.asset;
+        });
+    }
+
+    if(filter.start && filter.end) {
+        transactions = transactions.filter(row => {
+            const txTime = row["Date Time (UTC)"].getTime();
+            return txTime > filter.start.getTime() && txTime <= filter.end.getTime();
+        });
     }
 
     transactions.forEach((row) => {
@@ -35,12 +44,20 @@ export function summarizeTransactions(date: string, transactions: Transaction[])
     });
 
     const summerizedTransactionCount = summarizedTransactions.length;
-    // summarizedTransactions = summarizedTransactions.sort((a, b) => a.amount - b.amount).slice(0, 50);
-    summarizedTransactions = summarizedTransactions.filter( tx => {
-        const from_shape = determineNodeShape(tx.from_address);
-        const to_shape = determineNodeShape(tx.to_address);
-        return (from_shape === 'star' || to_shape === 'star') && tx.asset === 'ZOO(ZOO)';
-    });
+
+    summarizedTransactions = summarizedTransactions.sort((a, b) => b.amount - a.amount);
+
+    if(filter.count !== 0) {
+        summarizedTransactions = summarizedTransactions.slice(0, filter.count);
+    }
+
+    if(filter.onlyTeams) {
+        summarizedTransactions = summarizedTransactions.filter( tx => {
+            const from_shape = determineNodeShape(tx.from_address);
+            const to_shape = determineNodeShape(tx.to_address);
+            return (from_shape === 'star' || to_shape === 'star') && tx.asset === 'ZOO(ZOO)';
+        });
+    }
 
     console.log(`Filtered Summerized Transaction: Previously ${summerizedTransactionCount}, now ${summarizedTransactions.length}`)
 

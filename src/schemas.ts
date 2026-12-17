@@ -2,7 +2,13 @@ import * as z from "zod";
 
 export function createTransactionLabel(address:string, nametag:string) {
     if(!nametag || nametag === "") {
-        return `${address.substring(0, 6)}...${address.substring(address.length - 4, address.length)}`;
+        const prefix = address.substring(0, 6);
+        const postfix = address.substring(address.length - 4, address.length);
+        if(prefix.length === 0 || postfix.length === 0) {
+            console.warn('Could not convert address', {address});
+            return address;
+        }
+        return `${prefix}...${postfix}`;
     }
 
     return nametag;
@@ -44,7 +50,7 @@ export const TransactionSchema = z.object({
     "Txn Fee": z.coerce.number(),
 }).transform((tx) => ({
     ...tx,
-    "From_Label": createTransactionLabel(tx["From_NameTag"], tx["From_NameTag"]),
+    "From_Label": createTransactionLabel(tx["From"], tx["From_NameTag"]),
     "To_Label": createTransactionLabel(tx["To"], tx["To_NameTag"]),
     "Date": tx["Date Time (UTC)"].toLocaleDateString('en-CA'),
     "ParsedAmount": createParsedAmount(tx.Amount),
@@ -60,4 +66,35 @@ export type SummarizedTransaction = {
     from_address: string,
     to_address: string,
     amount: number,
+}
+
+export const QueryFilterSchema = z.object({
+    start: z.coerce.date(),
+    end: z.coerce.date(),
+    asset: z.string(),
+    count: z.coerce.number(),
+    onlyTeams: z.string().optional(),
+    dangleCount: z.coerce.number(),
+}).transform((x) => ({
+    ...x,
+    onlyTeams: x.onlyTeams === 'on',
+}));
+
+export type QueryFilter = z.infer<typeof QueryFilterSchema>;
+
+export const UpdateQueryFilterSchema = z.object({
+    date: z.coerce.date(),
+    field: z.enum(["start", "end"]),
+});
+
+export type CountTransactionsResult = {
+    transactionCountByDate: Map<string, number>,
+    transactionCountByAddress: Map<string, number>,
+    transactionCountByAsset: Map<string, number>,
+}
+
+export type QueryFunctionParams = {
+    cy: cytoscape.Core, 
+    transactions: Transactions, 
+    countTransactionsResult: CountTransactionsResult
 }

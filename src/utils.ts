@@ -26,5 +26,5 @@ export function determineNodeShape(address: string) {
         }
     }
 
-    return 'unknown';
+    return 'ellipse';
 }
