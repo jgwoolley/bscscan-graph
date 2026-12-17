@@ -1,14 +1,20 @@
 {
-  "name": "capstone-analysis",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "bscscan-graph",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
   "scripts": {
-    "dev": "python3 build.py && python3 -m http.server -d ./public"
+    "dev": "python3 build.py && vite",
+    "build": "python3 build.py && tsc && vite build",
+    "preview": "python3 build.py && vite preview"
   },
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "cytoscape": "^3.35.1"
+    "cytoscape": "^3.35.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cytoscape": "^3.31.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3"
   }
 }

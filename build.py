@@ -2,11 +2,12 @@ from pathlib import Path
 import json, csv, shutil
 
 def main():
-    shutil.copy('./node_modules/cytoscape/dist/cytoscape.esm.min.mjs', './public/dist/cytoscape.esm.min.mjs')
+    in_path = Path('data')
+    out_path = Path('public') / 'data.json'
+
 
     files = []
-
-    for file in Path('data').iterdir():
+    for file in in_path.iterdir():
         if not str(file).endswith('.csv'):
             continue
         with file.open('r') as fp:
@@ -16,16 +17,16 @@ def main():
                 for key, value in row.items():
                     if not key:
                         continue
-                    key = key.replace('\uFEFF', '')
-                    value = value.replace('\uFEFF', '')
+                    key = key.replace('\uFEFF', '').strip()
+                    value = value.replace('\uFEFF', '').strip()
                     new_row[key] = value
                 new_row['file_name'] = file.name
                 files.append(new_row)
 
-    with (Path('public') / 'data.json').open('w') as fp:
+    with out_path.open('w') as fp:
         json.dump(files, fp)
 
-    print(f'Wrote {len(files)} file(s)')
+    print(f'Parsed {len(files)} file(s) from {in_path} into {out_path}')
 
 if __name__ == '__main__':
     main()
