@@ -125,7 +125,7 @@ function readSearchParams() {
     return filter;
 }
 
-function queryGraph({cy, transactions, filter}: QueryFunctionParams & {filter: QueryFilter}) {
+function queryGraph({cy, transactions, filter, countTransactionsResult: {transactionCountByAddress}}: QueryFunctionParams & {filter: QueryFilter}) {
     const {        
         summarizedTransactions,
         labelByAddress,
