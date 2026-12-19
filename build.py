@@ -1,32 +1,35 @@
+"""Merges every BscScan CSV export in data/ into public/data.json."""
 from pathlib import Path
-import json, csv, shutil
+import csv
+import json
+import sys
+
+
+def clean(text: str | None) -> str:
+    return (text or '').replace('\uFEFF', '').strip()
+
 
 def main():
     in_path = Path('data')
     out_path = Path('public') / 'data.json'
 
+    if not in_path.is_dir():
+        sys.exit(f'No {in_path}/ directory: put your BscScan CSV exports there.')
 
-    files = []
-    for file in in_path.iterdir():
-        if not str(file).endswith('.csv'):
-            continue
-        with file.open('r') as fp:
-            rows = csv.DictReader(fp)
-            for row in rows:
-                new_row = dict()
-                for key, value in row.items():
-                    if not key:
-                        continue
-                    key = key.replace('\uFEFF', '').strip()
-                    value = value.replace('\uFEFF', '').strip()
-                    new_row[key] = value
+    csv_files = sorted(in_path.glob('*.csv'))
+    rows = []
+    for file in csv_files:
+        with file.open('r', encoding='utf-8-sig', newline='') as fp:
+            for row in csv.DictReader(fp):
+                new_row = {clean(key): clean(value) for key, value in row.items() if key}
                 new_row['file_name'] = file.name
-                files.append(new_row)
+                rows.append(new_row)
 
-    with out_path.open('w') as fp:
-        json.dump(files, fp)
+    with out_path.open('w', encoding='utf-8') as fp:
+        json.dump(rows, fp)
 
-    print(f'Parsed {len(files)} file(s) from {in_path} into {out_path}')
+    print(f'Parsed {len(rows)} row(s) from {len(csv_files)} file(s) in {in_path} into {out_path}')
+
 
 if __name__ == '__main__':
     main()

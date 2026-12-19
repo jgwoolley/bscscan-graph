@@ -1,37 +1,10 @@
 import * as z from "zod";
+import { createAddressLabel, parseAmount, parseUtcDate } from "./utils";
 
-export function createTransactionLabel(address:string, nametag:string) {
-    if(!nametag || nametag === "") {
-        const prefix = address.substring(0, 6);
-        const postfix = address.substring(address.length - 4, address.length);
-        if(prefix.length === 0 || postfix.length === 0) {
-            console.warn('Could not convert address', {address});
-            return address;
-        }
-        return `${prefix}...${postfix}`;
-    }
-
-    return nametag;
-}
-
-function createParsedAmount(rawAmount: string) {
-    
-    rawAmount = rawAmount.replace(',', '');
-
-    if(rawAmount.endsWith('T')) {
-        return parseFloat(rawAmount) * 1_000_000_000_000;
-    }
-
-    if(rawAmount.endsWith('B')) {
-        return parseFloat(rawAmount) * 1_000_000_000;
-    }
-
-    if(rawAmount.endsWith('M')) {
-        return parseFloat(rawAmount) * 1_000_000;
-    }
-
-    return parseFloat(rawAmount);
-}
+const utcDate = z.preprocess(
+    (value) => typeof value === 'string' ? parseUtcDate(value) : value,
+    z.date(),
+);
 
 export const TransactionSchema = z.object({
     "Transaction Hash": z.string().nonempty(),
@@ -39,27 +12,27 @@ export const TransactionSchema = z.object({
     "Type": z.string().nonempty(),
     "Action": z.string().nonempty(),
     "Block": z.coerce.number(),
-    "Date Time (UTC)": z.coerce.date(),
-    "From": z.string(),
-    "From_NameTag": z.string(),
-    "To": z.string(),
-    "To_NameTag": z.string(),
+    "Date Time (UTC)": utcDate,
+    // Exports mix checksummed and lowercase addresses for the same wallet.
+    "From": z.string().trim().toLowerCase(),
+    "From_NameTag": z.string().trim(),
+    "To": z.string().trim().toLowerCase(),
+    "To_NameTag": z.string().trim(),
     "Amount": z.string().nonempty(),
     "Value (USD)": z.string().nonempty(),
     "Asset": z.string().nonempty(),
     "Txn Fee": z.coerce.number(),
 }).transform((tx) => ({
     ...tx,
-    "From_Label": createTransactionLabel(tx["From"], tx["From_NameTag"]),
-    "To_Label": createTransactionLabel(tx["To"], tx["To_NameTag"]),
-    "Date": tx["Date Time (UTC)"].toLocaleDateString('en-CA'),
-    "ParsedAmount": createParsedAmount(tx.Amount),
+    "From_Label": createAddressLabel(tx["From"], tx["From_NameTag"]),
+    "To_Label": createAddressLabel(tx["To"], tx["To_NameTag"]),
+    "Date": tx["Date Time (UTC)"].toISOString().slice(0, 10),
+    "ParsedAmount": parseAmount(tx.Amount),
 }));
 
 export const TransactionsSchema = z.array(TransactionSchema);
 
 export type Transaction = z.infer<typeof TransactionSchema>;
-export type Transactions = z.infer<typeof TransactionsSchema>;
 
 export type SummarizedTransaction = {
     asset: string,
@@ -69,21 +42,20 @@ export type SummarizedTransaction = {
 }
 
 export const QueryFilterSchema = z.object({
-    start: z.coerce.date(),
-    end: z.coerce.date(),
+    start: utcDate,
+    end: utcDate,
+    /** Empty string means all assets. */
     asset: z.string(),
-    count: z.coerce.number(),
-    onlyTeams: z.string().optional(),
-    dangleCount: z.coerce.number(),
-}).transform((x) => ({
-    ...x,
-    onlyTeams: x.onlyTeams === 'on',
-}));
+    count: z.coerce.number().int().min(0),
+    /** "on" from the checkbox, "true"/"false" from the URL, missing when unchecked. */
+    onlyTeams: z.string().optional().transform((value) => value === 'on' || value === 'true'),
+    dangleCount: z.coerce.number().int().min(0),
+});
 
 export type QueryFilter = z.infer<typeof QueryFilterSchema>;
 
 export const UpdateQueryFilterSchema = z.object({
-    date: z.coerce.date(),
+    date: utcDate,
     field: z.enum(["start", "end"]),
 });
 
@@ -91,10 +63,4 @@ export type CountTransactionsResult = {
     transactionCountByDate: Map<string, number>,
     transactionCountByAddress: Map<string, number>,
     transactionCountByAsset: Map<string, number>,
-}
-
-export type QueryFunctionParams = {
-    cy: cytoscape.Core, 
-    transactions: Transactions, 
-    countTransactionsResult: CountTransactionsResult
 }

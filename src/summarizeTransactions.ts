@@ -1,68 +1,43 @@
 import type { QueryFilter, SummarizedTransaction, Transaction } from "./schemas";
-import { determineNodeShape, incrementMap } from "./utils";
+import { incrementMap, isTeamWallet } from "./utils";
 
+/** Filters transactions and sums the amounts sent between each pair of wallets. */
+export function summarizeTransactions({filter, transactions}: {filter: QueryFilter, transactions: Transaction[]}) {
+    const start = filter.start.getTime();
+    const end = filter.end.getTime();
+    const filtered = transactions.filter(tx => {
+        const txTime = tx["Date Time (UTC)"].getTime();
+        return (filter.asset === '' || tx.Asset === filter.asset) && txTime >= start && txTime <= end;
+    });
+    console.log(`Filtered Transactions: Previously ${transactions.length}, now ${filtered.length}`);
 
-export function summarizeTransactions({filter, transactions}: {filter: QueryFilter, transactions: Transaction[]}) {        
-    let transactionCount = 0;
-    let transactionByAmount = new Map<string, number>();
-    let labelByAddress = new Map<string, string>();
-
-    if(filter.asset !== '-- SELECT --') {
-        transactions = transactions.filter(tx => {
-            return tx.Asset === filter.asset;
-        });
+    const amountByKey = new Map<string, number>();
+    const labelByAddress = new Map<string, string>();
+    for (const tx of filtered) {
+        labelByAddress.set(tx.From, tx.From_Label);
+        labelByAddress.set(tx.To, tx.To_Label);
+        incrementMap(amountByKey, `${tx.Asset}\t${tx.From}\t${tx.To}`, tx.ParsedAmount);
     }
 
-    if(filter.start && filter.end) {
-        transactions = transactions.filter(row => {
-            const txTime = row["Date Time (UTC)"].getTime();
-            return txTime > filter.start.getTime() && txTime <= filter.end.getTime();
-        });
+    let summarizedTransactions: SummarizedTransaction[] = [...amountByKey].map(([key, amount]) => {
+        const [asset, from_address, to_address] = key.split('\t');
+        return {asset, from_address, to_address, amount};
+    });
+    const summarizedCount = summarizedTransactions.length;
+
+    if (filter.onlyTeams) {
+        summarizedTransactions = summarizedTransactions.filter(tx => isTeamWallet(tx.from_address) || isTeamWallet(tx.to_address));
     }
 
-    transactions.forEach((row) => {
-        const key = `${row.Asset}\t${row.From}\t${row.To}`;
-        labelByAddress.set(row.From, row.From_Label);
-        labelByAddress.set(row.To, row.To_Label);
-
-        incrementMap(transactionByAmount, key, row.ParsedAmount);
-        transactionCount++;
-    });
-
-    console.log(`Filtered Transactions: Previously ${transactions.length}, now ${transactionCount}`);
-
-    let summarizedTransactions: SummarizedTransaction[] = [];
-
-    transactionByAmount.forEach((amount, key) => {
-        const split = key.split('\t');
-        summarizedTransactions.push({
-            asset: split[0],
-            from_address: split[1],
-            to_address: split[2],
-            amount,
-        });
-    });
-
-    const summerizedTransactionCount = summarizedTransactions.length;
-
-    summarizedTransactions = summarizedTransactions.sort((a, b) => b.amount - a.amount);
-
-    if(filter.count !== 0) {
+    summarizedTransactions.sort((a, b) => b.amount - a.amount);
+    if (filter.count !== 0) {
         summarizedTransactions = summarizedTransactions.slice(0, filter.count);
     }
 
-    if(filter.onlyTeams) {
-        summarizedTransactions = summarizedTransactions.filter( tx => {
-            const from_shape = determineNodeShape(tx.from_address);
-            const to_shape = determineNodeShape(tx.to_address);
-            return (from_shape === 'star' || to_shape === 'star') && tx.asset === 'ZOO(ZOO)';
-        });
-    }
-
-    console.log(`Filtered Summerized Transaction: Previously ${summerizedTransactionCount}, now ${summarizedTransactions.length}`)
+    console.log(`Filtered Summarized Transactions: Previously ${summarizedCount}, now ${summarizedTransactions.length}`);
 
     return {
         summarizedTransactions,
         labelByAddress,
-    }
+    };
 }

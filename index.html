@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
         <meta charset="UTF-8" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -8,7 +8,10 @@
     </head>
     <body>
         <h1>BSCScan Analysis</h1>
+        <p id="status">Loading transactions...</p>
+
         <h2>Search Form</h2>
+        <p>All times are UTC, matching BscScan's "Date Time (UTC)" column.</p>
         <form id="filter-form">
             <label for="dt-start">Start Time:</label>
             <input type="datetime-local" id="dt-start" name="start" value="2021-06-12T00:00" required>
@@ -21,15 +24,15 @@
             <br>
 
             <label for="dt-count">Only Show N Highest Transactions (0 disables filter):</label>
-            <input id="dt-count" name="count" type="number" value="0"></input>
+            <input id="dt-count" name="count" type="number" min="0" value="0">
             <br>
 
             <label for="dt-onlyTeams">Only Show Team Wallets:</label>
-            <input id="dt-onlyTeams" name="onlyTeams" type="checkbox" checked></input>
+            <input id="dt-onlyTeams" name="onlyTeams" type="checkbox" checked>
             <br>
 
             <label for="dt-dangleCount">Remove Nodes with less than N Edges (0 disables):</label>
-            <input id="dt-dangleCount" name="dangleCount" type="number" value="2"></input>
+            <input id="dt-dangleCount" name="dangleCount" type="number" min="0" value="2">
             <br>
 
             <button type="submit">Submit</button>
@@ -40,8 +43,8 @@
             <label for="dt-update-date">Date:</label>
             <select id="dt-update-date" name="date"></select>
             <br>
-            <label for="dt-update-date">Form Field:</label>
-            <select id="dt-update-date" name="field">
+            <label for="dt-update-field">Form Field:</label>
+            <select id="dt-update-field" name="field">
                 <option value="start">Start Time</option>
                 <option value="end">End Time</option>
             </select>
@@ -59,13 +62,35 @@
                     <th>Address</th>
                     <th>In</th>
                     <th>Out</th>
+                    <th>Net</th>
                 </tr>
-                <tbody id="transactionSummaryByDirectionByWallet"></tbody>
             </thead>
+            <tbody id="transactionSummaryByDirectionByWallet"></tbody>
         </table>
 
         <h2>Transactions</h2>
         <div id="cy"></div>
         <script type="module" src="/src/main.ts"></script>
+
+        <!-- build footer: filled in at build time by vite.config.ts -->
+        <footer id="build-footer" data-built="__BUILD_TIME__" style="margin:2rem 0 1rem;text-align:center;font:12px/1.4 system-ui,sans-serif;opacity:.7">
+          <a id="build-footer-link" href="__COMMIT_URL__" rel="noopener noreferrer" title="__COMMIT_SHA__" style="color:inherit">Built <span id="build-footer-time">just now</span></a>
+        </footer>
+        <script>
+        (function () {
+          var el = document.getElementById('build-footer'), out = document.getElementById('build-footer-time');
+          var built = Date.parse(el.dataset.built);
+          if (isNaN(built)) { out.textContent = 'recently'; return; }
+          var rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
+          var units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+          function render() {
+            var s = Math.round((built - Date.now()) / 1000), a = Math.abs(s);
+            for (var i = 0; i < units.length; i++) {
+              if (a >= units[i][1] || units[i][0] === 'second') { out.textContent = rtf.format(Math.round(s / units[i][1]), units[i][0]); return; }
+            }
+          }
+          render(); setInterval(render, 1000);
+        })();
+        </script>
     </body>
 </html>
