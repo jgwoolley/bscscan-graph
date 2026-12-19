@@ -4,3 +4,35 @@
     min-height: 80vh;
     margin: 0;
 }
+
+#csv-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    max-width: 32rem;
+    margin: 0.5rem 0;
+    padding: 1rem 0.75rem;
+    border: 2px dashed currentColor;
+    border-radius: 8px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 0.15s, background-color 0.15s;
+}
+
+#csv-dropzone:hover,
+#csv-dropzone:focus-within,
+#csv-dropzone.dragover {
+    opacity: 1;
+    background-color: rgb(127 127 127 / 0.12);
+}
+
+/* The file input stays focusable and usable by screen readers; the drop zone is its visible face. */
+#csv-upload {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+}

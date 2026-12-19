@@ -1,7 +1,8 @@
 import cytoscape from "cytoscape";
 import * as z from "zod";
 import "./style.css";
-import { fetchTransactions } from "./fetchTransactions";
+import { linkAssetsToContracts, parseExportFile, type Log, type Row } from "./csvExports";
+import { fetchBundledRows, toTransactions } from "./fetchTransactions";
 import { QueryFilterSchema, UpdateQueryFilterSchema, type QueryFilter, type SummarizedTransaction, type Transaction } from "./schemas";
 import { filterByAsset, summarizeTransactions } from "./summarizeTransactions";
 import { assetSymbol, createAddressLabel, formatAmount, incrementMap, toDateTimeLocalValue } from "./utils";
@@ -29,6 +30,10 @@ const summaryNext = getElement<HTMLButtonElement>('#summary-next');
 const summaryPageInfo = getElement<HTMLSpanElement>('#summary-page-info');
 const summaryPageSize = getElement<HTMLSelectElement>('#summary-page-size');
 const status = getElement<HTMLParagraphElement>('#status');
+const csvDropzone = getElement<HTMLLabelElement>('#csv-dropzone');
+const csvUpload = getElement<HTMLInputElement>('#csv-upload');
+const csvClear = getElement<HTMLButtonElement>('#csv-clear');
+const csvMessages = getElement<HTMLUListElement>('#csv-messages');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const ONE_MINUTE_MS = 60 * 1000;
@@ -123,17 +128,25 @@ function updateDateOptions(transactions: Transaction[]) {
     }
 }
 
-function setupForms(transactions: Transaction[], onFilter: (filter: QueryFilter) => void) {
+/** Fills the asset picker for the current data, keeping the selected asset when it is still there. */
+function populateAssetOptions(transactions: Transaction[]) {
+    // Only a real choice counts: before any data the picker holds just "All assets (0)".
+    const previous = assetSelect.options.length > 1 ? assetSelect.value : undefined;
     assetSelect.replaceChildren();
     appendOption(assetSelect, '', `All assets (${transactions.length})`);
     for (const [asset, count] of [...countBy(transactions, tx => tx.Asset)].sort((a, b) => b[1] - a[1])) {
         appendOption(assetSelect, asset, `${asset} (${count})`);
     }
-    // Default to the most common asset; a single token is far more readable than all of them.
-    if (assetSelect.options.length > 1) {
+    if (previous !== undefined && [...assetSelect.options].some(option => option.value === previous)) {
+        assetSelect.value = previous;
+    } else if (assetSelect.options.length > 1) {
+        // Default to the most common asset; a single token is far more readable than all of them.
         assetSelect.selectedIndex = 1;
     }
-    assetSelect.addEventListener('change', () => updateDateOptions(transactions));
+}
+
+function setupForms(onFilter: (filter: QueryFilter) => void) {
+    assetSelect.addEventListener('change', () => updateDateOptions(dataset.transactions));
 
     updateForm.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -281,11 +294,11 @@ function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTrans
     }).run();
 }
 
-function setupSelection(cy: cytoscape.Core, contractByAsset: Map<string, string>, getView: () => {filter: QueryFilter, transactionCountByAddress: Map<string, number>}) {
+function setupSelection(cy: cytoscape.Core, getView: () => {filter: QueryFilter, transactionCountByAddress: Map<string, number>}) {
     cy.on('select', 'node', (evt) => {
         const {id, label} = evt.target.data();
         const {filter, transactionCountByAddress} = getView();
-        const contract = contractByAsset.get(filter.asset);
+        const contract = dataset.contractByAsset.get(filter.asset);
         selectedLink.href = contract
             ? `https://bscscan.com/token/${contract}?a=${id}#transactions`
             : `https://bscscan.com/address/${id}#tokentxns`;
@@ -306,17 +319,94 @@ function setupSelection(cy: cytoscape.Core, contractByAsset: Map<string, string>
     });
 }
 
-async function main() {
-    const transactions = await fetchTransactions();
-    if (!transactions) {
-        status.textContent = 'Failed to load data.json. Put BscScan CSV exports in data/ and restart `npm run dev` (see the console for details).';
-        return;
+/** What the page shows: rows bundled at build time (data/) plus CSV exports uploaded in this page. */
+const dataset = {
+    bundledRows: [] as Row[],
+    uploadedRowsByFile: new Map<string, Row[]>(),
+    transactions: [] as Transaction[],
+    /** Only known for assets with a token page export. */
+    contractByAsset: new Map<string, string>(),
+};
+
+function showMessage(text: string, kind: 'info' | 'warning' = 'info') {
+    const item = document.createElement('li');
+    item.textContent = kind === 'warning' ? `⚠ ${text}` : text;
+    csvMessages.appendChild(item);
+}
+
+/** Parser messages go to the page: on GitHub Pages there is no terminal to read them in. */
+const uploadLog: Log = {
+    info: (message) => console.info(message),
+    warn: (message) => { console.warn(message); showMessage(message.replace(/^csv-data: /, ''), 'warning'); },
+};
+
+function rebuildTransactions() {
+    // Linking edits rows, so work on copies; uploads are relinked together with the bundled rows.
+    const rows = [...dataset.bundledRows, ...[...dataset.uploadedRowsByFile.values()].flat()].map(row => ({...row}));
+    linkAssetsToContracts(rows, uploadLog);
+    dataset.transactions = toTransactions(rows);
+    dataset.contractByAsset = new Map(dataset.transactions.filter(tx => tx.Contract !== '').map(tx => [tx.Asset, tx.Contract]));
+}
+
+async function addUploadedFiles(files: File[], onChange: () => void) {
+    csvMessages.replaceChildren();
+    const csvFiles = files.filter(file => /\.csv$/i.test(file.name) || file.type === 'text/csv');
+    if (csvFiles.length < files.length) {
+        showMessage(`Ignored ${files.length - csvFiles.length} file(s) that are not CSV.`, 'warning');
     }
-    status.textContent = `Loaded ${transactions.length} transactions.`;
+    for (const file of csvFiles) {
+        try {
+            const rows = parseExportFile({name: file.name, content: await file.text()}, uploadLog);
+            // A separate source name, so a file that is also bundled counts once instead of twice.
+            dataset.uploadedRowsByFile.set(file.name, rows.map(row => ({...row, file_name: `upload: ${file.name}`})));
+            if (rows.length > 0) {
+                showMessage(`${file.name}: ${rows.length} row(s)`);
+            }
+        } catch (error) {
+            uploadLog.warn(`Could not read ${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+    if (csvFiles.length > 0) {
+        onChange();
+    }
+}
 
-    // Only known when a token page export of the asset is in data/.
-    const contractByAsset = new Map(transactions.filter(tx => tx.Contract !== '').map(tx => [tx.Asset, tx.Contract]));
+function setupUploads(onChange: () => void) {
+    csvUpload.addEventListener('change', () => {
+        void addUploadedFiles([...csvUpload.files ?? []], onChange);
+        csvUpload.value = ''; // Picking the same file again should load it again.
+    });
+    csvDropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) {
+            e.dataTransfer.dropEffect = 'copy';
+        }
+        csvDropzone.classList.add('dragover');
+    });
+    csvDropzone.addEventListener('dragleave', (e) => {
+        if (!csvDropzone.contains(e.relatedTarget as Node | null)) {
+            csvDropzone.classList.remove('dragover');
+        }
+    });
+    csvDropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        csvDropzone.classList.remove('dragover');
+        void addUploadedFiles([...e.dataTransfer?.files ?? []], onChange);
+    });
+    // A file dropped next to the zone would otherwise replace the page with the CSV.
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
 
+    csvClear.addEventListener('click', () => {
+        dataset.uploadedRowsByFile.clear();
+        csvMessages.replaceChildren();
+        // The URL's filter described the removed data; the next upload should start from its own range.
+        history.replaceState(null, '', location.pathname);
+        onChange();
+    });
+}
+
+async function main() {
     const cy = cytoscape({
         container: getElement('#cy'),
         style: [
@@ -339,22 +429,59 @@ async function main() {
 
     let view = {filter: undefined as QueryFilter | undefined, transactionCountByAddress: new Map<string, number>()};
     const query = (filter: QueryFilter) => {
-        const {summarizedTransactions, labelByAddress, transactionCountByAddress} = summarizeTransactions({filter, transactions});
+        const {summarizedTransactions, labelByAddress, transactionCountByAddress} = summarizeTransactions({filter, transactions: dataset.transactions});
         view = {filter, transactionCountByAddress};
         renderSummaryTable(summarizedTransactions, labelByAddress);
         renderGraph(cy, summarizedTransactions, labelByAddress, filter.dangleCount);
     };
 
-    setupForms(transactions, query);
-    applySearchParams();
-    applyDefaultTimeWindow(transactions);
-    updateDateOptions(transactions);
-    setupSelection(cy, contractByAsset, () => ({filter: view.filter!, transactionCountByAddress: view.transactionCountByAddress}));
+    /**
+     * Refreshes forms, table and graph for the current data. Data arriving on an empty page uses the
+     * URL's filter (a shared link, also when its CSVs are uploaded afterwards); more data on top of
+     * existing data shows its whole time range instead.
+     */
+    const showDataset = (useUrlFilter: boolean) => {
+        const {transactions} = dataset;
+        const uploadedFiles = dataset.uploadedRowsByFile.size;
+        csvClear.hidden = uploadedFiles === 0;
+        status.textContent = transactions.length === 0
+            ? 'No transactions loaded: add BscScan CSV exports below.'
+            : `Loaded ${transactions.length} transactions${uploadedFiles > 0 ? ` (including ${uploadedFiles} uploaded file(s))` : ''}.`;
 
-    const filter = readFilterForm();
-    if (filter) {
-        query(filter);
-    }
+        populateAssetOptions(transactions);
+        if (useUrlFilter) {
+            applySearchParams();
+        } else {
+            // New data: show its whole time range rather than the previous window.
+            startInput.value = '';
+            endInput.value = '';
+        }
+        applyDefaultTimeWindow(transactions);
+        updateDateOptions(transactions);
+
+        if (transactions.length === 0) {
+            cy.elements().remove();
+            renderSummaryTable([], new Map());
+            return;
+        }
+        const filter = readFilterForm();
+        if (filter) {
+            writeSearchParams(filter);
+            query(filter);
+        }
+    };
+
+    setupForms(query);
+    setupSelection(cy, () => ({filter: view.filter!, transactionCountByAddress: view.transactionCountByAddress}));
+    setupUploads(() => {
+        const wasEmpty = dataset.transactions.length === 0;
+        rebuildTransactions();
+        showDataset(wasEmpty);
+    });
+
+    dataset.bundledRows = await fetchBundledRows();
+    rebuildTransactions();
+    showDataset(true);
 }
 
 main();

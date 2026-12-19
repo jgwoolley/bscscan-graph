@@ -1,12 +1,21 @@
 # BSCScan Graph
 
-Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from BscScan (Probably works for other *Scan exports). This is a Typescript / ViteJS application. A small Vite plugin (`vite.config.ts`) reads the CSV exports in `data/` and serves them to the app as one `data.json`.
+Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from BscScan (Probably works for other *Scan exports). This is a Typescript / ViteJS application. CSV exports can be given to it two ways, and both go through the same parsing (`src/csvExports.ts`):
+
+- **Bundled before the build:** a small Vite plugin (`vite.config.ts`) reads the CSV exports in `data/` and serves them to the app as one `data.json`.
+- **Uploaded afterwards:** drop CSV exports onto the page, or click to choose them. They are read in the browser and never sent anywhere; uploads are added to any bundled data.
 
 ## Running
 
-1. Put BscScan CSV exports in `data/` (advanced filter exports with "Date Time (UTC)" shown, or token page exports).
-2. `npm install`, then `npm run dev` and open the printed URL. Adding or changing a CSV reloads the page.
-3. `npm run build` writes a static site with the data bundled into `dist/`; `npm run preview` serves it.
+1. Optionally put BscScan CSV exports in `data/` (advanced filter exports with "Date Time (UTC)" shown, or token page exports).
+2. `npm install`, then `npm run dev` and open the printed URL. Adding or changing a CSV in `data/` reloads the page.
+3. `npm run build` writes a static site into `dist/`, with any `data/` exports bundled; `npm run preview` serves it. Without a `data/` folder the site starts empty and asks for uploads.
+
+## GitHub Pages
+
+`.github/workflows/pages.yml` builds and publishes the site on every push to `main`. `data/` is gitignored, so the published site contains no transactions: visitors upload their own CSV exports. One-time setup: repository Settings → Pages → Source: "GitHub Actions".
+
+A link with a filter in it (`?start=…&end=…&asset=…`) still works there: open it, upload the matching exports, and the page shows that filter.
 
 ## Sources I used
 

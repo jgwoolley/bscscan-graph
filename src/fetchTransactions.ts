@@ -46,22 +46,34 @@ export function deduplicateTransactions(transactions: Transaction[]) {
     return deduplicated;
 }
 
-export async function fetchTransactions(): Promise<Transaction[] | undefined> {
+/**
+ * Rows bundled at build time from data/ (see the csv-data plugin in vite.config.ts). A build without
+ * data/, such as the GitHub Pages one, bundles an empty list and the page relies on uploads instead.
+ */
+export async function fetchBundledRows(): Promise<Record<string, string>[]> {
     const dataUrl = 'data.json';
-    const response = await fetch(dataUrl);
-    if (!response.ok) {
-        console.error(`Failed to fetch: ${dataUrl}`);
-        return;
+    try {
+        const response = await fetch(dataUrl);
+        if (!response.ok) {
+            console.info(`No bundled data (${dataUrl}: HTTP ${response.status})`);
+            return [];
+        }
+        const rows = z.array(z.record(z.string(), z.string())).safeParse(await response.json());
+        if (rows.error) {
+            console.error(`Ignoring ${dataUrl}:`, z.prettifyError(rows.error));
+            return [];
+        }
+        return rows.data;
+    } catch (error) {
+        console.error(`Failed to fetch ${dataUrl}`, error);
+        return [];
     }
-    const rows = z.array(z.unknown()).safeParse(await response.json());
-    if (rows.error) {
-        console.error(z.prettifyError(rows.error));
-        return;
-    }
+}
 
-    // Skip bad rows rather than throwing away every export because of one.
+/** Validated, de-duplicated transactions. Bad rows are skipped rather than throwing away every export because of one. */
+export function toTransactions(rows: unknown[]): Transaction[] {
     const parsed: Transaction[] = [];
-    for (const row of rows.data) {
+    for (const row of rows) {
         const result = TransactionSchema.safeParse(row);
         if (!result.success) {
             console.warn('Skipped invalid row', z.prettifyError(result.error), row);
@@ -73,6 +85,6 @@ export async function fetchTransactions(): Promise<Transaction[] | undefined> {
     }
 
     const transactions = deduplicateTransactions(parsed);
-    console.log(`Transactions: ${rows.data.length} rows, ${parsed.length} valid with To/From, ${transactions.length} after removing duplicates`);
+    console.log(`Transactions: ${rows.length} rows, ${parsed.length} valid with To/From, ${transactions.length} after removing duplicates`);
     return transactions;
 }

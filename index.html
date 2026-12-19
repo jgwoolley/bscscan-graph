@@ -8,7 +8,16 @@
     </head>
     <body>
         <h1>BSCScan Analysis</h1>
+        <h2>Data</h2>
         <p id="status">Loading transactions...</p>
+        <label id="csv-dropzone" for="csv-upload">
+            <strong>Drop BscScan CSV exports here</strong>
+            <span>or click to choose files</span>
+            <input type="file" id="csv-upload" accept=".csv,text/csv" multiple>
+        </label>
+        <button type="button" id="csv-clear" hidden>Remove uploaded files</button>
+        <p>Files are read in your browser and never uploaded anywhere. Use advanced filter exports with "Date Time (UTC)" shown, or token page exports.</p>
+        <ul id="csv-messages"></ul>
 
         <h2>Search Form</h2>
         <p>All times are UTC, matching BscScan's "Date Time (UTC)" column.</p>
