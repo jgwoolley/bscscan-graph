@@ -64,6 +64,18 @@
             </thead>
             <tbody id="transactionSummaryByDirectionByWallet"></tbody>
         </table>
+        <div id="summary-pager">
+            <button type="button" id="summary-prev">Previous</button>
+            <span id="summary-page-info"></span>
+            <button type="button" id="summary-next">Next</button>
+            <label for="summary-page-size">Rows per page:</label>
+            <select id="summary-page-size">
+                <option value="5" selected>5</option>
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="100">100</option>
+            </select>
+        </div>
 
         <h2>Transactions</h2>
         <div id="cy"></div>

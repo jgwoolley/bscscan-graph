@@ -24,6 +24,10 @@ const dangleCountInput = getElement<HTMLInputElement>('#dt-dangleCount');
 const updateDateSelect = getElement<HTMLSelectElement>('#dt-update-date');
 const selectedLink = getElement<HTMLAnchorElement>('#selected-address');
 const summaryTableBody = getElement<HTMLTableSectionElement>('#transactionSummaryByDirectionByWallet');
+const summaryPrev = getElement<HTMLButtonElement>('#summary-prev');
+const summaryNext = getElement<HTMLButtonElement>('#summary-next');
+const summaryPageInfo = getElement<HTMLSpanElement>('#summary-page-info');
+const summaryPageSize = getElement<HTMLSelectElement>('#summary-page-size');
 const status = getElement<HTMLParagraphElement>('#status');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -190,22 +194,46 @@ function renderSummaryTable(summarizedTransactions: SummarizedTransaction[], lab
         })
         .sort((a, b) => a.asset.localeCompare(b.asset) || b.net - a.net);
 
-    summaryTableBody.replaceChildren(...rows.map(({address, asset, amountIn, amountOut, net, inLowerBound, outLowerBound}) => {
+    summary.rows = rows.map(({address, asset, amountIn, amountOut, net, inLowerBound, outLowerBound}) => [
+        labelByAddress.get(address) ?? createAddressLabel(address),
+        assetSymbol(asset),
+        atLeast(amountIn, inLowerBound),
+        atLeast(amountOut, outLowerBound),
+        netLabel(net, inLowerBound, outLowerBound),
+    ]);
+    summary.page = 0;
+    renderSummaryPage();
+}
+
+/** The table can have hundreds of rows; the graph is the main view, so it shows one short page at a time. */
+const summary = {rows: [] as string[][], page: 0};
+
+function renderSummaryPage() {
+    const pageSize = Number(summaryPageSize.value);
+    const pageCount = Math.max(1, Math.ceil(summary.rows.length / pageSize));
+    summary.page = Math.min(Math.max(summary.page, 0), pageCount - 1);
+    const first = summary.page * pageSize;
+    const pageRows = summary.rows.slice(first, first + pageSize);
+
+    summaryTableBody.replaceChildren(...pageRows.map(cells => {
         const tr = document.createElement('tr');
-        for (const text of [
-            labelByAddress.get(address) ?? createAddressLabel(address),
-            assetSymbol(asset),
-            atLeast(amountIn, inLowerBound),
-            atLeast(amountOut, outLowerBound),
-            netLabel(net, inLowerBound, outLowerBound),
-        ]) {
+        for (const text of cells) {
             const td = document.createElement('td');
             td.textContent = text;
             tr.appendChild(td);
         }
         return tr;
     }));
+    summaryPageInfo.textContent = summary.rows.length === 0
+        ? 'No rows'
+        : `Rows ${first + 1}–${first + pageRows.length} of ${summary.rows.length}`;
+    summaryPrev.disabled = summary.page === 0;
+    summaryNext.disabled = summary.page >= pageCount - 1;
 }
+
+summaryPrev.addEventListener('click', () => { summary.page--; renderSummaryPage(); });
+summaryNext.addEventListener('click', () => { summary.page++; renderSummaryPage(); });
+summaryPageSize.addEventListener('change', () => { summary.page = 0; renderSummaryPage(); });
 
 function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>, dangleCount: number) {
     // Edge widths are relative to the largest edge of the same asset.
