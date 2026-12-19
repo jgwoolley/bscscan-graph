@@ -1,3 +1,5 @@
+export const NULL_ADDRESS = '0x0000000000000000000000000000000000000000';
+
 export function incrementMap(map: Map<string, number>, key: string, amount: number) {
     map.set(key, (map.get(key) ?? 0) + amount);
 }

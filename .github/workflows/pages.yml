@@ -1,11 +1,15 @@
 # Builds the site without any transaction data (data/ is gitignored) and publishes it to GitHub Pages.
 # Visitors upload their own BscScan CSV exports in the page; they are read in the browser only.
-# One-time setup: repository Settings -> Pages -> Source: "GitHub Actions".
+# Deploys from the ai-improvements branch; main stays the version that was submitted.
+# One-time setup:
+#   1. Settings -> Pages -> Source: "GitHub Actions".
+#   2. Settings -> Environments -> github-pages -> Deployment branches: allow "ai-improvements"
+#      (GitHub only allows the default branch until this is changed; other branches fail with a protection-rule error).
 name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [ai-improvements]
   workflow_dispatch:
 
 permissions:

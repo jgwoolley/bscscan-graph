@@ -59,8 +59,3 @@ export const QueryFilterSchema = z.object({
 });
 
 export type QueryFilter = z.infer<typeof QueryFilterSchema>;
-
-export const UpdateQueryFilterSchema = z.object({
-    date: utcDate,
-    field: z.enum(["start", "end"]),
-});

@@ -11,9 +11,26 @@ Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from Bs
 2. `npm install`, then `npm run dev` and open the printed URL. Adding or changing a CSV in `data/` reloads the page.
 3. `npm run build` writes a static site into `dist/`, with any `data/` exports bundled; `npm run preview` serves it. Without a `data/` folder the site starts empty and asks for uploads.
 
+## Using it
+
+The filter bar at the top scopes every view and applies as you change it (the URL updates, so a view can be shared as a link):
+
+- **Asset** and **time window**: presets (first hour, first 24 hours, …), exact UTC times, or drag across the **activity histogram** to pick a window; click a bar for that period, double-click to clear. All times are UTC, like BscScan's "Date Time (UTC)" column.
+- **Graph only**: keep the N largest edges per asset, and hide wallets with fewer than N edges. These only affect the graph.
+
+Views, one at a time:
+
+- **Graph**: wallets and the token flows between them (edge width relative to the largest edge of that asset). Click a wallet or edge for details beside the graph: in/out/net, counterparties, the individual transfers, BscScan links. "Hide the pool" removes the trading pool so direct wallet-to-wallet links stand out.
+- **Wallets**: in, out, net and transfer counts per wallet and asset; sortable, searchable, paged.
+- **Market**: for a single asset, the pool and quote asset are detected from the data; then price over time, buy/sell volume, the quote asset held by the pool, liquidity events, and who took the quote asset out of the pool versus who put it in.
+- **Events**: mints, burns, liquidity added/removed, direct wallet-to-wallet transfers and the largest transfers, in order.
+- **Data**: add CSV exports, see what each file covers (and where the gaps are), and any parser warnings.
+
+Charts are plain SVG with a tooltip and a "Table" toggle; nothing is loaded from outside the page.
+
 ## GitHub Pages
 
-`.github/workflows/pages.yml` builds and publishes the site on every push to `main`. `data/` is gitignored, so the published site contains no transactions: visitors upload their own CSV exports. One-time setup: repository Settings → Pages → Source: "GitHub Actions".
+`.github/workflows/pages.yml` builds and publishes the site on every push to the `ai-improvements` branch (`main` is the version that was submitted). `data/` is gitignored, so the published site contains no transactions: visitors upload their own CSV exports. One-time setup in the repository settings: Pages → Source: "GitHub Actions", and Environments → github-pages → Deployment branches: allow `ai-improvements` (GitHub only lets the default branch deploy until then).
 
 A link with a filter in it (`?start=…&end=…&asset=…`) still works there: open it, upload the matching exports, and the page shows that filter.
 
