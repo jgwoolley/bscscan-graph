@@ -1,6 +1,6 @@
 import cytoscape from "cytoscape";
 import { fetchTransactions } from "./fetchTransactions";
-import { determineNodeShape } from "./utils";
+import { determineNodeShape, incrementMap } from "./utils";
 import { summarizeTransactions } from "./summarizeTransactions";
 import "./style.css";
 import { createTransactionLabel, QueryFilterSchema, UpdateQueryFilterSchema, type CountTransactionsResult, type QueryFilter, type QueryFunctionParams, type SummarizedTransaction, type Transactions } from "./schemas";
@@ -14,7 +14,7 @@ function addNode(cy: cytoscape.Core, address: string, label: string) {
     }
 }
 
-function createEdgeLabel(tx: SummarizedTransaction) {
+function createEdgeLabel(tx: {amount: number, asset: string}) {
     if(tx.amount > 1_000_000_000_000) {
         return `${Math.round(tx.amount * 100 / 1_000_000_000_000 ) / 100} T ${tx.asset}`;
     }
@@ -125,11 +125,60 @@ function readSearchParams() {
     return filter;
 }
 
+function summarizetransactionSummaryByDirectionByWallet({summarizedTransactions, labelByAddress}: {summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>}) {
+    const assetSelectElement = document.querySelector<HTMLElement>('#transactionSummaryByDirectionByWallet');
+    if(!assetSelectElement) {
+        return;
+    }
+    
+    const addresses = new Set<string>();
+    const fromResults = new Map<string, number>();
+    const toResults = new Map<string, number>();
+    for(const tx of summarizedTransactions) {
+        incrementMap(fromResults, tx.from_address, tx.amount);
+        incrementMap(toResults, tx.to_address, tx.amount);
+        addresses.add(tx.from_address);
+        addresses.add(tx.to_address);
+    }
+
+    let differenceResult = new Map<string, number>();
+    for(const address of addresses) {
+        const toAmount = toResults.get(address) ?? 0;
+        const fromAmount = fromResults.get(address) ?? 0;
+        differenceResult.set(address, toAmount - fromAmount);
+    }
+
+    differenceResult = new Map([...differenceResult.entries()].sort((a, b) => b[1] - a[1]));
+
+    differenceResult.forEach((difference, address) =>{
+        const tr = document.createElement('tr');
+        const addressElement = document.createElement('td');
+        addressElement.textContent = labelByAddress.get(address) ?? address;
+        const toElement = document.createElement('td');
+        toElement.textContent = createEdgeLabel({amount: toResults.get(address) ?? 0, asset: 'ZOO'}); // TODO: Harded Coded
+        const fromElement = document.createElement('td');
+        fromElement.textContent = createEdgeLabel({amount: fromResults.get(address) ?? 0, asset: 'ZOO'}); // TODO: Harded Coded
+
+        const differenceElement = document.createElement('td');
+        differenceElement.textContent = createEdgeLabel({amount: difference, asset: 'ZOO'}); // TODO: Harded Coded
+
+
+        tr.appendChild(addressElement);
+        tr.appendChild(toElement);
+        tr.appendChild(fromElement);
+        tr.appendChild(differenceElement);
+        assetSelectElement.appendChild(tr);
+    });
+}
+
+
 function queryGraph({cy, transactions, filter, countTransactionsResult: {transactionCountByAddress}}: QueryFunctionParams & {filter: QueryFilter}) {
     const {        
         summarizedTransactions,
         labelByAddress,
     } = summarizeTransactions({filter, transactions});
+
+    // summarizetransactionSummaryByDirectionByWallet({summarizedTransactions, labelByAddress});
 
     cy.elements().remove();
     for(const tx of summarizedTransactions) {
@@ -219,7 +268,6 @@ function setupForm(params: QueryFunctionParams) {
 }
 
 async function main() {
-
     const cy = cytoscape({
         container: document.getElementById('cy'),
         style: [

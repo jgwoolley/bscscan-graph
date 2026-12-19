@@ -52,6 +52,18 @@
         <h2>Information on Selected Node/Edge</h2>
         <a id="selected-address" target="_blank" rel="noopener noreferrer"></a>
 
+        <h2>Transaction Amount</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Address</th>
+                    <th>In</th>
+                    <th>Out</th>
+                </tr>
+                <tbody id="transactionSummaryByDirectionByWallet"></tbody>
+            </thead>
+        </table>
+
         <h2>Transactions</h2>
         <div id="cy"></div>
         <script type="module" src="/src/main.ts"></script>
