@@ -33,6 +33,7 @@ const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
  */
 export function parseAmount(rawAmount: string) {
     const amount = rawAmount
+        .replace(/^\s*(&gt;|>)\s*/, '') // "> 999 T": BscScan's display cap; the number is a lower bound.
         .replaceAll(',', '')
         .replace(/0([₀-₉]+)/u, (_, count: string) => '0'.repeat(Number([...count].map((digit) => SUBSCRIPT_DIGITS.indexOf(digit)).join(''))))
         .trim();

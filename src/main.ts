@@ -163,28 +163,41 @@ function setupForms(transactions: Transaction[], onFilter: (filter: QueryFilter)
 function renderSummaryTable(summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>) {
     const inByKey = new Map<string, number>();
     const outByKey = new Map<string, number>();
+    const lowerBoundIn = new Set<string>();
+    const lowerBoundOut = new Set<string>();
     for (const tx of summarizedTransactions) {
-        incrementMap(outByKey, `${tx.from_address}\t${tx.asset}`, tx.amount);
-        incrementMap(inByKey, `${tx.to_address}\t${tx.asset}`, tx.amount);
+        const outKey = `${tx.from_address}\t${tx.asset}`;
+        const inKey = `${tx.to_address}\t${tx.asset}`;
+        incrementMap(outByKey, outKey, tx.amount);
+        incrementMap(inByKey, inKey, tx.amount);
+        if (tx.lowerBound) {
+            lowerBoundOut.add(outKey);
+            lowerBoundIn.add(inKey);
+        }
     }
+    // "≥": the total includes a transfer BscScan only showed as "> 999 T".
+    const atLeast = (amount: number, lowerBound: boolean) => `${lowerBound ? '≥ ' : ''}${formatAmount(amount)}`;
+    // Net = in - out: an understated "in" understates net, an understated "out" overstates it.
+    const netLabel = (net: number, inLowerBound: boolean, outLowerBound: boolean) =>
+        inLowerBound && outLowerBound ? '?' : `${inLowerBound ? '≥ ' : outLowerBound ? '≤ ' : ''}${formatAmount(net)}`;
 
     const rows = [...new Set([...inByKey.keys(), ...outByKey.keys()])]
         .map(key => {
             const [address, asset] = key.split('\t');
             const amountIn = inByKey.get(key) ?? 0;
             const amountOut = outByKey.get(key) ?? 0;
-            return {address, asset, amountIn, amountOut, net: amountIn - amountOut};
+            return {address, asset, amountIn, amountOut, net: amountIn - amountOut, inLowerBound: lowerBoundIn.has(key), outLowerBound: lowerBoundOut.has(key)};
         })
         .sort((a, b) => a.asset.localeCompare(b.asset) || b.net - a.net);
 
-    summaryTableBody.replaceChildren(...rows.map(({address, asset, amountIn, amountOut, net}) => {
+    summaryTableBody.replaceChildren(...rows.map(({address, asset, amountIn, amountOut, net, inLowerBound, outLowerBound}) => {
         const tr = document.createElement('tr');
         for (const text of [
             labelByAddress.get(address) ?? createAddressLabel(address),
             assetSymbol(asset),
-            formatAmount(amountIn),
-            formatAmount(amountOut),
-            formatAmount(net),
+            atLeast(amountIn, inLowerBound),
+            atLeast(amountOut, outLowerBound),
+            netLabel(net, inLowerBound, outLowerBound),
         ]) {
             const td = document.createElement('td');
             td.textContent = text;
@@ -221,7 +234,7 @@ function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTrans
                 asset: tx.asset,
                 amount: tx.amount,
                 width: MIN_EDGE_WIDTH + (MAX_EDGE_WIDTH - MIN_EDGE_WIDTH) * Math.max(0, tx.amount) / maxAmount,
-                prettyAmount: formatAmount(tx.amount, tx.asset),
+                prettyAmount: `${tx.lowerBound ? '≥ ' : ''}${formatAmount(tx.amount, tx.asset)}`,
             },
         });
     }

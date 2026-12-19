@@ -17,6 +17,18 @@ const COLUMN_ALIASES: Record<string, string> = {
 };
 
 type Row = Record<string, string>;
+
+const HTML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** Exports keep some HTML escaping, e.g. amounts above BscScan's display cap are "&gt; 999 T". */
+function decodeHtmlEntities(value: string) {
+    return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
+        if (name[0] === "#") {
+            return String.fromCodePoint(name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+        }
+        return HTML_ENTITIES[name.toLowerCase()] ?? entity;
+    });
+}
 type Log = { info: (message: string) => void, warn: (message: string) => void };
 
 function readExport(file: string, log: Log): Row[] {
@@ -24,7 +36,7 @@ function readExport(file: string, log: Log): Row[] {
         bom: true,                                                                // Exports start with a byte-order mark.
         columns: (header: string[]) => header.map((name) => COLUMN_ALIASES[name.trim()] ?? name.trim()), // "Action " -> "Action"
         relax_column_count: true,                                                 // Token exports end every row with an extra "".
-        cast: (value) => value.trim(),                                            // " " name tags -> "" (the trim option skips quoted fields)
+        cast: (value) => decodeHtmlEntities(value.trim()),                        // " " name tags -> "" (the trim option skips quoted fields)
         skip_empty_lines: true,
     });
     if (records.length > 0 && !("Date Time (UTC)" in records[0])) {

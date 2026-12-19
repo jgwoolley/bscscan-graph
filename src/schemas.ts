@@ -18,7 +18,8 @@ export const TransactionSchema = z.object({
     "From_NameTag": z.string().trim(),
     "To": z.string().trim().toLowerCase(),
     "To_NameTag": z.string().trim(),
-    "Amount": z.string().nonempty(),
+    // Amounts above BscScan's display cap are exported as "> 999 T".
+    "Amount": z.string().nonempty().refine((amount) => Number.isFinite(parseAmount(amount)), "Amount is not a number"),
     "Value (USD)": z.string().nonempty(),
     "Asset": z.string().nonempty(),
     "Txn Fee": z.coerce.number(),
@@ -32,6 +33,8 @@ export const TransactionSchema = z.object({
     "To_Label": createAddressLabel(tx["To"], tx["To_NameTag"]),
     "Date": tx["Date Time (UTC)"].toISOString().slice(0, 10),
     "ParsedAmount": parseAmount(tx.Amount),
+    /** The real amount is larger: BscScan only showed "> 999 T". */
+    "AmountIsLowerBound": tx.Amount.startsWith('>'),
 }));
 
 export type Transaction = z.infer<typeof TransactionSchema>;
@@ -41,6 +44,8 @@ export type SummarizedTransaction = {
     from_address: string,
     to_address: string,
     amount: number,
+    /** At least one summed transfer only had a lower bound ("> 999 T"), so the real total is larger. */
+    lowerBound: boolean,
 }
 
 export const QueryFilterSchema = z.object({

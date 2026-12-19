@@ -19,12 +19,17 @@ export function summarizeTransactions({filter, transactions}: {filter: QueryFilt
     });
 
     const amountByKey = new Map<string, number>();
+    const lowerBoundKeys = new Set<string>();
     const labelByAddress = new Map<string, string>();
     const transactionCountByAddress = new Map<string, number>();
     for (const tx of filtered) {
         labelByAddress.set(tx.From, tx.From_Label);
         labelByAddress.set(tx.To, tx.To_Label);
-        incrementMap(amountByKey, `${tx.Asset}\t${tx.From}\t${tx.To}`, tx.ParsedAmount);
+        const key = `${tx.Asset}\t${tx.From}\t${tx.To}`;
+        incrementMap(amountByKey, key, tx.ParsedAmount);
+        if (tx.AmountIsLowerBound) {
+            lowerBoundKeys.add(key);
+        }
         incrementMap(transactionCountByAddress, tx.From, 1);
         if (tx.To !== tx.From) {
             incrementMap(transactionCountByAddress, tx.To, 1);
@@ -33,7 +38,7 @@ export function summarizeTransactions({filter, transactions}: {filter: QueryFilt
 
     let summarizedTransactions: SummarizedTransaction[] = [...amountByKey].map(([key, amount]) => {
         const [asset, from_address, to_address] = key.split('\t');
-        return {asset, from_address, to_address, amount};
+        return {asset, from_address, to_address, amount, lowerBound: lowerBoundKeys.has(key)};
     });
     summarizedTransactions.sort((a, b) => b.amount - a.amount);
 
