@@ -28,11 +28,28 @@ Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from Bs
     - I also messed around with filtering out nodes that had less than N edges, because I was primarily interested in how wallets connected to eachother.
 - Originally, I tried using a CSV parsing library in JavaScript, but I couldn't quite figure out how to get it to give me good results, so I dropped it in favor of Python. Kind of makes the whole build process a bit weird.
 - Because 1) no transactions being uploaded 2) python / javascript dependency, I chose not to make a GitHub page. That would probably be the ideal.
+- Exports don't expose the actual token address.
 
-## SI/AI Disclosure
+## CSV export vs. the advanced filter page
 
-- Minimal SI/AI was used in the production of this project to stay in line with my courses SI/AI policy. I did use google / claude to ask some questions about how cytoscape, javascript, vitejs worked when I had questions, but this project was organized / written by me (I think that unfortunately shows haha).
+A saved copy of an advanced filter page holds more than the CSV export of the same results:
 
+| | CSV export | Advanced filter page |
+|---|---|---|
+| Token contract | Missing | Every row links to `/token/<contract>` |
+| Amount | Rounded (`2,067,742.49`, `2.07 M`, `> 999 T`) | Exact, in the amount's tooltip (`2,067,742.490292358559512156`) |
+| USD value | Often `N/A` | In the same tooltip, where BscScan has one |
+| Time | Text, hours not zero-padded (`2021-06-12 2:09:59`) | Also a Unix timestamp (`1630004645`) |
+| Method | Truncated (`Swap Exact ETH F...`) | Full name (`Swap Exact ETH For Tokens`) |
+| From / To | Sometimes empty | Always present |
+
+- Compared on the same 100 transfers (2021-08-26 18:53–19:04 on the ZOO pool): the export left "To" empty on 2 rows that the page shows, and every other transfer matched, with the page giving exact amounts. Rows the app skips for an empty From/To are probably export gaps rather than anything on chain.
+- Notes for a Chrome extension that reads the page instead of exporting:
+    - Find fields by content (`/tx/`, `/address/`, `/token/` links, the 10-digit timestamp, the `amount | USD` tooltip), not by column position: WBNB rows have an extra "1.919571 BNB" cell that token rows don't.
+    - It reads the same pages, so 100 rows per page and the 500 page cap still apply. Stepping through pages automatically may trip BscScan's bot protection; one click per page is safer.
+    - It only needs to read the open page and save a file: no requests of its own.
+    - Writing a CSV with the export's columns plus Contract, Unix timestamp, exact Amount and USD value would let the `data/` loader use contracts directly (separating tokens that share a name, such as an old and a migrated ZOO) and drop its rounding tolerance when matching duplicates.
+- BscScan's API also returns each transfer's log index (its position within the transaction), which would remove the remaining ambiguity between identical transfers in one transaction. It needs an API key; whether BSC is on the free tier is worth checking.
 
 
 
