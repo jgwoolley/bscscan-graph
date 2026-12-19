@@ -22,6 +22,8 @@ export const TransactionSchema = z.object({
     "Value (USD)": z.string().nonempty(),
     "Asset": z.string().nonempty(),
     "Txn Fee": z.coerce.number(),
+    /** The export a row came from, added by the csv-data plugin. */
+    "file_name": z.string().default(''),
 }).transform((tx) => ({
     ...tx,
     "From_Label": createAddressLabel(tx["From"], tx["From_NameTag"]),
@@ -29,8 +31,6 @@ export const TransactionSchema = z.object({
     "Date": tx["Date Time (UTC)"].toISOString().slice(0, 10),
     "ParsedAmount": parseAmount(tx.Amount),
 }));
-
-export const TransactionsSchema = z.array(TransactionSchema);
 
 export type Transaction = z.infer<typeof TransactionSchema>;
 

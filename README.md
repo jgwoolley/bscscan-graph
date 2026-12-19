@@ -1,6 +1,12 @@
 # BSCScan Graph
 
-Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from BscScan (Probably works for other *Scan exports). This is a Typescript / ViteJS application, and has a required Python build step to merge the CSV exports into a single JSON file. 
+Graphs BEP-20 (BNB's ERC-20) Transactions from exported advanced filters from BscScan (Probably works for other *Scan exports). This is a Typescript / ViteJS application. A small Vite plugin (`vite.config.ts`) reads the CSV exports in `data/` and serves them to the app as one `data.json`.
+
+## Running
+
+1. Put BscScan CSV exports in `data/` (advanced filter exports with "Date Time (UTC)" shown, or token page exports).
+2. `npm install`, then `npm run dev` and open the printed URL. Adding or changing a CSV reloads the page.
+3. `npm run build` writes a static site with the data bundled into `dist/`; `npm run preview` serves it.
 
 ## Sources I used
 

@@ -24,7 +24,6 @@ dist-ssr
 *.sw?
 
 node_modules/
-public/data.json
 public/dist/
 data/
 data_backup/

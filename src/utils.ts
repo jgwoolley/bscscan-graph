@@ -46,9 +46,17 @@ const SUFFIXES: [string, number][] = [
     ['K', 1_000],
 ];
 
-/** Parses BscScan's human readable amounts, e.g. "1,234.5", "1.28 T", "4.32B". */
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+
+/**
+ * Parses BscScan's human readable amounts, e.g. "1,234.5", "1.28 T", "4.32B", and
+ * tiny amounts with a subscript zero count: "0.0₄5" (four zeros) is 0.00005.
+ */
 export function parseAmount(rawAmount: string) {
-    const amount = rawAmount.replaceAll(',', '').trim();
+    const amount = rawAmount
+        .replaceAll(',', '')
+        .replace(/0([₀-₉]+)/u, (_, count: string) => '0'.repeat(Number([...count].map((digit) => SUBSCRIPT_DIGITS.indexOf(digit)).join(''))))
+        .trim();
     for (const [suffix, multiplier] of SUFFIXES) {
         if (amount.toUpperCase().endsWith(suffix)) {
             return parseFloat(amount) * multiplier;
