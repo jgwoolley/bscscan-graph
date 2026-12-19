@@ -14,21 +14,17 @@
         <p>All times are UTC, matching BscScan's "Date Time (UTC)" column.</p>
         <form id="filter-form">
             <label for="dt-start">Start Time:</label>
-            <input type="datetime-local" id="dt-start" name="start" value="2021-06-12T00:00" required>
+            <input type="datetime-local" id="dt-start" name="start" required>
 
             <label for="dt-end">End Time:</label>
-            <input type="datetime-local" id="dt-end" name="end" value="2021-06-12T23:59" required>
+            <input type="datetime-local" id="dt-end" name="end" required>
             <br>
             <label for="dt-asset">Asset:</label>
             <select id="dt-asset" name="asset"></select>
             <br>
 
-            <label for="dt-count">Only Show N Highest Transactions (0 disables filter):</label>
+            <label for="dt-count">Only Show the N Highest Transactions per Asset (0 disables filter):</label>
             <input id="dt-count" name="count" type="number" min="0" value="0">
-            <br>
-
-            <label for="dt-onlyTeams">Only Show Team Wallets:</label>
-            <input id="dt-onlyTeams" name="onlyTeams" type="checkbox" checked>
             <br>
 
             <label for="dt-dangleCount">Remove Nodes with less than N Edges (0 disables):</label>
@@ -60,6 +56,7 @@
             <thead>
                 <tr>
                     <th>Address</th>
+                    <th>Asset</th>
                     <th>In</th>
                     <th>Out</th>
                     <th>Net</th>

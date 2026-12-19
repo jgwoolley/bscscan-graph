@@ -1,31 +1,10 @@
-const TEAM_WALLETS = new Set([
-    '0xeea8bfa1195bc00d36a845a4a3084abc1f08585f',
-    '0x24670241d16c6bf56489b090e02cb863bd82d105',
-    '0xcb05a5c6844af14e0e0191b16395297cc41a6159',
-    '0xcc2e3be672243bedce87b9adbf9a45d58bb89fc1',
-    '0xdc0b4f54a56d5bd18affcb06b8ecf135767ef420',
-    '0xb371f269389f035dcb67b277a8d457abe31b9801',
-    '0x0e9e8dbdc78d52f6c98797a4cd2c6450872c1c16',
-    '0x1e35e682bd5c892f8091216cf3877e6751253301',
-    '0xf276b1f3eee7ce32be8a25f7179530ab0b7dda82',
-    '0xc3358e2696d5ac0474793ad410b248fd75c38769',
-]);
-
-/** Token contract per exported asset name, used to link a wallet to its token transfers. */
-export const TOKEN_CONTRACTS: Record<string, string> = {
-    'ZOO(ZOO)': '0x8e7788ee2b1d3e5451e182035d6b2b566c2fe997',
-};
-
 export function incrementMap(map: Map<string, number>, key: string, amount: number) {
     map.set(key, (map.get(key) ?? 0) + amount);
 }
 
-export function isTeamWallet(address: string) {
-    return TEAM_WALLETS.has(address.toLowerCase());
-}
-
-export function determineNodeShape(address: string) {
-    return isTeamWallet(address) ? 'star' : 'ellipse';
+/** "Wrapped BNB(WBNB)" -> "WBNB"; a token only known by its contract -> "0x8e77...e997". */
+export function assetSymbol(asset: string) {
+    return /\(([^()]+)\)$/.exec(asset)?.[1] ?? createAddressLabel(asset);
 }
 
 /** "0x1234567890abcdef" -> "0x1234...cdef", unless a name tag is available. */
@@ -65,16 +44,32 @@ export function parseAmount(rawAmount: string) {
     return parseFloat(amount);
 }
 
-/** Formats an amount the same way BscScan does, e.g. 1_280_000_000_000 -> "1.28 T". */
+const SMALL_AMOUNT = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
+const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+/** Below this, plain decimals turn into a long run of zeros. */
+const TINY_AMOUNT = 0.001;
+
+/** 1.2345e-22 -> "1.235×10⁻²²" */
+function formatScientific(amount: number) {
+    const [mantissa, exponent] = amount.toExponential(3).split('e');
+    const superscript = String(Number(exponent)).replace('-', '⁻').replace(/\d/g, (digit) => SUPERSCRIPT_DIGITS[Number(digit)]);
+    return `${Number(mantissa)}×10${superscript}`;
+}
+
+/**
+ * Formats an amount the way BscScan does for large values ("1.28 T"), keeps 4 significant
+ * digits for small ones (25.6 WBNB doesn't round to 26), and uses scientific notation for
+ * tiny ones (1×10⁻²² BNB rather than 0.0000000000000000000001 BNB).
+ */
 export function formatAmount(amount: number, asset = '') {
-    let text = `${Math.round(amount)}`;
+    let text = amount !== 0 && Math.abs(amount) < TINY_AMOUNT ? formatScientific(amount) : SMALL_AMOUNT.format(amount);
     for (const [suffix, multiplier] of SUFFIXES.slice(0, 3)) {
         if (Math.abs(amount) >= multiplier) {
             text = `${Math.round(amount * 100 / multiplier) / 100} ${suffix}`;
             break;
         }
     }
-    return asset ? `${text} ${asset}` : text;
+    return asset ? `${text} ${assetSymbol(asset)}` : text;
 }
 
 // BscScan exports don't zero-pad the hour: "2021-06-12 2:09:59".

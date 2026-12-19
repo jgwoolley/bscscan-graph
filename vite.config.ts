@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "csv-parse/sync";
 import { defineConfig, type Plugin } from "vite";
-import { TOKEN_CONTRACTS } from "./src/utils.ts";
+import { parseAmount } from "./src/utils.ts";
 
 const DATA_DIR = path.resolve(import.meta.dirname, "data");
 
@@ -16,21 +16,11 @@ const COLUMN_ALIASES: Record<string, string> = {
     "To_Nametag": "To_NameTag",
 };
 
-const ASSET_BY_CONTRACT = new Map(Object.entries(TOKEN_CONTRACTS).map(([asset, contract]) => [contract.toLowerCase(), asset]));
-
-/** Fills in the columns a token page export leaves out; its file name carries the token contract. */
-function tokenExportDefaults(file: string): Record<string, string> {
-    const contract = /^export-token-(0x[0-9a-f]{40})/i.exec(file)?.[1]?.toLowerCase();
-    if (!contract) {
-        return {};
-    }
-    return { "Asset": ASSET_BY_CONTRACT.get(contract) ?? contract, "Type": "BEP-20", "Txn Fee": "" };
-}
-
+type Row = Record<string, string>;
 type Log = { info: (message: string) => void, warn: (message: string) => void };
 
-function readExport(file: string, log: Log) {
-    const records: Record<string, string>[] = parse(readFileSync(path.join(DATA_DIR, file)), {
+function readExport(file: string, log: Log): Row[] {
+    const records: Row[] = parse(readFileSync(path.join(DATA_DIR, file)), {
         bom: true,                                                                // Exports start with a byte-order mark.
         columns: (header: string[]) => header.map((name) => COLUMN_ALIASES[name.trim()] ?? name.trim()), // "Action " -> "Action"
         relax_column_count: true,                                                 // Token exports end every row with an extra "".
@@ -41,8 +31,60 @@ function readExport(file: string, log: Log) {
         log.warn(`csv-data: skipped ${file}: it has no "Date Time (UTC)" column (exported with "Age"?). Re-export it with Date Time (UTC) shown.`);
         return [];
     }
-    const defaults = tokenExportDefaults(file);
+    // A token page export has no Asset, Type or Txn Fee column, but its file name carries the token contract.
+    const contract = /^export-token-(0x[0-9a-f]{40})/i.exec(file)?.[1]?.toLowerCase();
+    const defaults: Row = contract ? { "Contract": contract, "Type": "BEP-20", "Txn Fee": "" } : {};
     return records.map((row) => ({ ...defaults, ...row, file_name: file }));
+}
+
+const transferKey = (row: Row) => [row["Transaction Hash"], row.From, row.To].join("|").toLowerCase();
+
+/** Amounts from different export types agree to within BscScan's rounding ("372.25 M" vs "372,252,361.37"). */
+const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 0.01 * Math.max(Math.abs(a), Math.abs(b));
+
+/**
+ * Token page exports don't name their asset, and advanced filter exports don't give the contract.
+ * Each token export is named after the asset its transfers have in the advanced exports, and every
+ * row of that asset gets the contract, so the app can link to the token page.
+ */
+function linkAssetsToContracts(rows: Row[], log: Log) {
+    const namedTransfers = new Map<string, { asset: string, amount: number }[]>();
+    for (const row of rows) {
+        if (row.Asset) {
+            const key = transferKey(row);
+            namedTransfers.set(key, [...namedTransfers.get(key) ?? [], { asset: row.Asset, amount: parseAmount(row.Amount) }]);
+        }
+    }
+
+    const tokenRowsByFile = new Map<string, Row[]>();
+    for (const row of rows.filter((row) => !row.Asset && row.Contract)) {
+        tokenRowsByFile.set(row.file_name, [...tokenRowsByFile.get(row.file_name) ?? [], row]);
+    }
+    const contractByAsset = new Map<string, string>();
+    for (const [file, tokenRows] of tokenRowsByFile) {
+        const votes = new Map<string, number>();
+        for (const row of tokenRows) {
+            const amount = parseAmount(row.Amount);
+            for (const named of namedTransfers.get(transferKey(row)) ?? []) {
+                if (sameAmount(named.amount, amount)) {
+                    votes.set(named.asset, (votes.get(named.asset) ?? 0) + 1);
+                }
+            }
+        }
+        const contract = tokenRows[0].Contract;
+        const asset = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+        if (!asset) {
+            log.warn(`csv-data: no transfer in ${file} also appears in an advanced filter export, so its asset is unknown; it is shown as ${contract}.`);
+        }
+        for (const row of tokenRows) {
+            row.Asset = asset ?? contract;
+        }
+        contractByAsset.set(asset ?? contract, contract);
+    }
+
+    for (const row of rows) {
+        row.Contract ??= contractByAsset.get(row.Asset) ?? "";
+    }
 }
 
 /** Merges every BscScan CSV export in data/ into one array of rows. */
@@ -52,6 +94,7 @@ function readExports(log: Log) {
     }
     const files = readdirSync(DATA_DIR).filter((file) => file.endsWith(".csv")).sort();
     const rows = files.flatMap((file) => readExport(file, log));
+    linkAssetsToContracts(rows, log);
     log.info(`csv-data: ${rows.length} row(s) from ${files.length} file(s) in ${DATA_DIR}`);
     return rows;
 }

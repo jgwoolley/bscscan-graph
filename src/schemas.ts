@@ -22,6 +22,8 @@ export const TransactionSchema = z.object({
     "Value (USD)": z.string().nonempty(),
     "Asset": z.string().nonempty(),
     "Txn Fee": z.coerce.number(),
+    /** Token contract, when the csv-data plugin could link the asset to a token page export. */
+    "Contract": z.string().default(''),
     /** The export a row came from, added by the csv-data plugin. */
     "file_name": z.string().default(''),
 }).transform((tx) => ({
@@ -46,9 +48,8 @@ export const QueryFilterSchema = z.object({
     end: utcDate,
     /** Empty string means all assets. */
     asset: z.string(),
+    /** Keep only the N largest edges of each asset; 0 keeps all. */
     count: z.coerce.number().int().min(0),
-    /** "on" from the checkbox, "true"/"false" from the URL, missing when unchecked. */
-    onlyTeams: z.string().optional().transform((value) => value === 'on' || value === 'true'),
     dangleCount: z.coerce.number().int().min(0),
 });
 
@@ -58,9 +59,3 @@ export const UpdateQueryFilterSchema = z.object({
     date: utcDate,
     field: z.enum(["start", "end"]),
 });
-
-export type CountTransactionsResult = {
-    transactionCountByDate: Map<string, number>,
-    transactionCountByAddress: Map<string, number>,
-    transactionCountByAsset: Map<string, number>,
-}

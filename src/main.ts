@@ -1,11 +1,10 @@
 import cytoscape from "cytoscape";
 import * as z from "zod";
 import "./style.css";
-import { countTransactions } from "./countTransactions";
 import { fetchTransactions } from "./fetchTransactions";
-import { QueryFilterSchema, UpdateQueryFilterSchema, type CountTransactionsResult, type QueryFilter, type SummarizedTransaction, type Transaction } from "./schemas";
-import { summarizeTransactions } from "./summarizeTransactions";
-import { createAddressLabel, determineNodeShape, formatAmount, incrementMap, TOKEN_CONTRACTS, toDateTimeLocalValue } from "./utils";
+import { QueryFilterSchema, UpdateQueryFilterSchema, type QueryFilter, type SummarizedTransaction, type Transaction } from "./schemas";
+import { filterByAsset, summarizeTransactions } from "./summarizeTransactions";
+import { assetSymbol, createAddressLabel, formatAmount, incrementMap, toDateTimeLocalValue } from "./utils";
 
 function getElement<T extends HTMLElement>(selector: string) {
     const element = document.querySelector<T>(selector);
@@ -21,7 +20,6 @@ const startInput = getElement<HTMLInputElement>('#dt-start');
 const endInput = getElement<HTMLInputElement>('#dt-end');
 const assetSelect = getElement<HTMLSelectElement>('#dt-asset');
 const countInput = getElement<HTMLInputElement>('#dt-count');
-const onlyTeamsInput = getElement<HTMLInputElement>('#dt-onlyTeams');
 const dangleCountInput = getElement<HTMLInputElement>('#dt-dangleCount');
 const updateDateSelect = getElement<HTMLSelectElement>('#dt-update-date');
 const selectedLink = getElement<HTMLAnchorElement>('#selected-address');
@@ -30,12 +28,22 @@ const status = getElement<HTMLParagraphElement>('#status');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const ONE_MINUTE_MS = 60 * 1000;
+const MIN_EDGE_WIDTH = 0.5;
+const MAX_EDGE_WIDTH = 12;
 
 function appendOption(select: HTMLSelectElement, value: string, text: string) {
     const option = document.createElement('option');
     option.value = value;
     option.textContent = text;
     select.appendChild(option);
+}
+
+function countBy(transactions: Transaction[], key: (tx: Transaction) => string) {
+    const counts = new Map<string, number>();
+    for (const tx of transactions) {
+        incrementMap(counts, key(tx), 1);
+    }
+    return counts;
 }
 
 function readFilterForm(): QueryFilter | undefined {
@@ -56,7 +64,6 @@ function writeSearchParams(filter: QueryFilter) {
     url.searchParams.set('end', filter.end.getTime().toString());
     url.searchParams.set('asset', filter.asset);
     url.searchParams.set('count', filter.count.toString());
-    url.searchParams.set('onlyTeams', filter.onlyTeams.toString());
     url.searchParams.set('dangleCount', filter.dangleCount.toString());
     history.replaceState(null, '', url);
 }
@@ -64,15 +71,15 @@ function writeSearchParams(filter: QueryFilter) {
 /** Copies any filter values in the URL into the search form. */
 function applySearchParams() {
     const params = new URLSearchParams(location.search);
+    const asset = params.get('asset');
+    if (asset !== null && [...assetSelect.options].some(option => option.value === asset)) {
+        assetSelect.value = asset;
+    }
     for (const [name, input] of [['start', startInput], ['end', endInput]] as const) {
         const value = params.get(name);
         if (value !== null && /^\d+$/.test(value)) {
             input.value = toDateTimeLocalValue(new Date(Number(value)));
         }
-    }
-    const asset = params.get('asset');
-    if (asset !== null && [...assetSelect.options].some(option => option.value === asset)) {
-        assetSelect.value = asset;
     }
     const count = params.get('count');
     if (count !== null) {
@@ -82,27 +89,47 @@ function applySearchParams() {
     if (dangleCount !== null) {
         dangleCountInput.value = dangleCount;
     }
-    const onlyTeams = params.get('onlyTeams');
-    if (onlyTeams !== null) {
-        onlyTeamsInput.checked = onlyTeams === 'true' || onlyTeams === 'on';
+}
+
+/** Default time window: the first to the last transaction of the selected asset. */
+function applyDefaultTimeWindow(transactions: Transaction[]) {
+    const times = filterByAsset(transactions, assetSelect.value).map(tx => tx["Date Time (UTC)"].getTime());
+    if (times.length === 0) {
+        return;
+    }
+    if (startInput.value === '') {
+        startInput.value = toDateTimeLocalValue(new Date(Math.min(...times)));
+    }
+    if (endInput.value === '') {
+        // Round up: the form has minute precision and the end time is inclusive.
+        endInput.value = toDateTimeLocalValue(new Date(Math.ceil(Math.max(...times) / ONE_MINUTE_MS) * ONE_MINUTE_MS));
     }
 }
 
-function setupForms(counts: CountTransactionsResult, onFilter: (filter: QueryFilter) => void) {
+/** Dates with a transaction of the selected asset, for the "Update Search Form" date picker. */
+function updateDateOptions(transactions: Transaction[]) {
+    const previous = updateDateSelect.value;
+    const countByDate = countBy(filterByAsset(transactions, assetSelect.value), tx => tx.Date);
+    updateDateSelect.replaceChildren();
+    for (const [date, count] of [...countByDate].sort((a, b) => a[0].localeCompare(b[0]))) {
+        appendOption(updateDateSelect, date, `${date} (${count})`);
+    }
+    if (countByDate.has(previous)) {
+        updateDateSelect.value = previous;
+    }
+}
+
+function setupForms(transactions: Transaction[], onFilter: (filter: QueryFilter) => void) {
     assetSelect.replaceChildren();
-    appendOption(assetSelect, '', 'All assets');
-    for (const [asset, count] of counts.transactionCountByAsset) {
+    appendOption(assetSelect, '', `All assets (${transactions.length})`);
+    for (const [asset, count] of [...countBy(transactions, tx => tx.Asset)].sort((a, b) => b[1] - a[1])) {
         appendOption(assetSelect, asset, `${asset} (${count})`);
     }
     // Default to the most common asset; a single token is far more readable than all of them.
     if (assetSelect.options.length > 1) {
         assetSelect.selectedIndex = 1;
     }
-
-    updateDateSelect.replaceChildren();
-    for (const [date, count] of counts.transactionCountByDate) {
-        appendOption(updateDateSelect, date, `${date} (${count})`);
-    }
+    assetSelect.addEventListener('change', () => updateDateOptions(transactions));
 
     updateForm.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -132,29 +159,32 @@ function setupForms(counts: CountTransactionsResult, onFilter: (filter: QueryFil
     });
 }
 
-function renderSummaryTable(summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>, asset: string) {
-    const inByAddress = new Map<string, number>();
-    const outByAddress = new Map<string, number>();
+/** In, out and net amount per wallet, one row per asset: amounts of different tokens are never added up. */
+function renderSummaryTable(summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>) {
+    const inByKey = new Map<string, number>();
+    const outByKey = new Map<string, number>();
     for (const tx of summarizedTransactions) {
-        incrementMap(outByAddress, tx.from_address, tx.amount);
-        incrementMap(inByAddress, tx.to_address, tx.amount);
+        incrementMap(outByKey, `${tx.from_address}\t${tx.asset}`, tx.amount);
+        incrementMap(inByKey, `${tx.to_address}\t${tx.asset}`, tx.amount);
     }
 
-    const rows = [...new Set([...inByAddress.keys(), ...outByAddress.keys()])]
-        .map(address => {
-            const amountIn = inByAddress.get(address) ?? 0;
-            const amountOut = outByAddress.get(address) ?? 0;
-            return {address, amountIn, amountOut, net: amountIn - amountOut};
+    const rows = [...new Set([...inByKey.keys(), ...outByKey.keys()])]
+        .map(key => {
+            const [address, asset] = key.split('\t');
+            const amountIn = inByKey.get(key) ?? 0;
+            const amountOut = outByKey.get(key) ?? 0;
+            return {address, asset, amountIn, amountOut, net: amountIn - amountOut};
         })
-        .sort((a, b) => b.net - a.net);
+        .sort((a, b) => a.asset.localeCompare(b.asset) || b.net - a.net);
 
-    summaryTableBody.replaceChildren(...rows.map(({address, amountIn, amountOut, net}) => {
+    summaryTableBody.replaceChildren(...rows.map(({address, asset, amountIn, amountOut, net}) => {
         const tr = document.createElement('tr');
         for (const text of [
             labelByAddress.get(address) ?? createAddressLabel(address),
-            formatAmount(amountIn, asset),
-            formatAmount(amountOut, asset),
-            formatAmount(net, asset),
+            assetSymbol(asset),
+            formatAmount(amountIn),
+            formatAmount(amountOut),
+            formatAmount(net),
         ]) {
             const td = document.createElement('td');
             td.textContent = text;
@@ -165,27 +195,32 @@ function renderSummaryTable(summarizedTransactions: SummarizedTransaction[], lab
 }
 
 function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTransaction[], labelByAddress: Map<string, string>, dangleCount: number) {
+    // Edge widths are relative to the largest edge of the same asset.
+    const maxAmountByAsset = new Map<string, number>();
+    for (const tx of summarizedTransactions) {
+        maxAmountByAsset.set(tx.asset, Math.max(maxAmountByAsset.get(tx.asset) ?? 0, tx.amount));
+    }
+
     cy.elements().remove();
     for (const tx of summarizedTransactions) {
         for (const address of [tx.from_address, tx.to_address]) {
             if (cy.getElementById(address).empty()) {
                 cy.add({
                     group: 'nodes',
-                    data: {
-                        id: address,
-                        label: labelByAddress.get(address) ?? createAddressLabel(address),
-                        shape: determineNodeShape(address),
-                    },
+                    data: { id: address, label: labelByAddress.get(address) ?? createAddressLabel(address) },
                 });
             }
         }
+        const maxAmount = maxAmountByAsset.get(tx.asset) || 1;
         cy.add({
             group: 'edges',
             data: {
                 id: `${tx.asset}\t${tx.from_address}\t${tx.to_address}`,
                 source: tx.from_address,
                 target: tx.to_address,
+                asset: tx.asset,
                 amount: tx.amount,
+                width: MIN_EDGE_WIDTH + (MAX_EDGE_WIDTH - MIN_EDGE_WIDTH) * Math.max(0, tx.amount) / maxAmount,
                 prettyAmount: formatAmount(tx.amount, tx.asset),
             },
         });
@@ -194,10 +229,6 @@ function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTrans
     if (dangleCount !== 0) {
         cy.nodes().filter(node => node.degree(false) < dangleCount).remove();
     }
-
-    // Scale edge widths to the largest edge currently shown.
-    const maxAmount = Math.max(1, ...cy.edges().map(edge => edge.data('amount') as number));
-    cy.style().selector('edge').style('width', `mapData(amount, 0, ${maxAmount}, 0.5, 12)`).update();
 
     cy.layout({
         name: 'cose',
@@ -209,19 +240,20 @@ function renderGraph(cy: cytoscape.Core, summarizedTransactions: SummarizedTrans
     }).run();
 }
 
-function setupSelection(cy: cytoscape.Core, counts: CountTransactionsResult, getFilter: () => QueryFilter) {
+function setupSelection(cy: cytoscape.Core, contractByAsset: Map<string, string>, getView: () => {filter: QueryFilter, transactionCountByAddress: Map<string, number>}) {
     cy.on('select', 'node', (evt) => {
         const {id, label} = evt.target.data();
-        const contract = TOKEN_CONTRACTS[getFilter().asset];
+        const {filter, transactionCountByAddress} = getView();
+        const contract = contractByAsset.get(filter.asset);
         selectedLink.href = contract
             ? `https://bscscan.com/token/${contract}?a=${id}#transactions`
             : `https://bscscan.com/address/${id}#tokentxns`;
-        selectedLink.textContent = `${label} (${counts.transactionCountByAddress.get(id) ?? 0} Transactions)`;
+        selectedLink.textContent = `${label} (${transactionCountByAddress.get(id) ?? 0} transactions in the selected window)`;
     });
 
     cy.on('select', 'edge', (evt) => {
-        const {source, target} = evt.target.data();
-        const {start, end} = getFilter();
+        const {source, target, asset} = evt.target.data();
+        const {start, end} = getView().filter;
         const params = new URLSearchParams({
             txntype: '2',
             fadd: `${source},${target}`,
@@ -229,33 +261,32 @@ function setupSelection(cy: cytoscape.Core, counts: CountTransactionsResult, get
             age: `${toDateTimeLocalValue(start)}~${toDateTimeLocalValue(end)}`,
         });
         selectedLink.href = `https://bscscan.com/advanced-filter?${params}`;
-        selectedLink.textContent = `${cy.getElementById(source).data('label')} <-> ${cy.getElementById(target).data('label')}`;
+        selectedLink.textContent = `${cy.getElementById(source).data('label')} <-> ${cy.getElementById(target).data('label')} (${assetSymbol(asset)})`;
     });
 }
 
 async function main() {
-    const transactions: Transaction[] | undefined = await fetchTransactions();
+    const transactions = await fetchTransactions();
     if (!transactions) {
-        status.textContent = 'Failed to load data.json. Put BscScan CSV exports in data/ and run `python3 build.py`.';
+        status.textContent = 'Failed to load data.json. Put BscScan CSV exports in data/ and restart `npm run dev` (see the console for details).';
         return;
     }
     status.textContent = `Loaded ${transactions.length} transactions.`;
 
-    const counts = countTransactions(transactions);
+    // Only known when a token page export of the asset is in data/.
+    const contractByAsset = new Map(transactions.filter(tx => tx.Contract !== '').map(tx => [tx.Asset, tx.Contract]));
+
     const cy = cytoscape({
         container: getElement('#cy'),
         style: [
             {
                 selector: 'node',
-                style: {
-                    label: 'data(label)',
-                    // @ts-expect-error cytoscape's types don't allow mapping shape from data.
-                    shape: 'data(shape)',
-                },
+                style: { label: 'data(label)' },
             },
             {
                 selector: 'edge',
                 style: {
+                    'width': 'data(width)',
                     'label': 'data(prettyAmount)',
                     'curve-style': 'bezier',
                     'target-arrow-shape': 'triangle',
@@ -265,20 +296,23 @@ async function main() {
         ],
     });
 
-    setupForms(counts, query);
-    applySearchParams();
-    let filter = readFilterForm();
-    if (!filter) {
-        return;
-    }
-    setupSelection(cy, counts, () => filter!);
-    query(filter);
-
-    function query(newFilter: QueryFilter) {
-        filter = newFilter;
-        const {summarizedTransactions, labelByAddress} = summarizeTransactions({filter, transactions: transactions!});
-        renderSummaryTable(summarizedTransactions, labelByAddress, filter.asset);
+    let view = {filter: undefined as QueryFilter | undefined, transactionCountByAddress: new Map<string, number>()};
+    const query = (filter: QueryFilter) => {
+        const {summarizedTransactions, labelByAddress, transactionCountByAddress} = summarizeTransactions({filter, transactions});
+        view = {filter, transactionCountByAddress};
+        renderSummaryTable(summarizedTransactions, labelByAddress);
         renderGraph(cy, summarizedTransactions, labelByAddress, filter.dangleCount);
+    };
+
+    setupForms(transactions, query);
+    applySearchParams();
+    applyDefaultTimeWindow(transactions);
+    updateDateOptions(transactions);
+    setupSelection(cy, contractByAsset, () => ({filter: view.filter!, transactionCountByAddress: view.transactionCountByAddress}));
+
+    const filter = readFilterForm();
+    if (filter) {
+        query(filter);
     }
 }
 
